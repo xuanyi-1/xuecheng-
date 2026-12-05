@@ -1,0 +1,23 @@
+server:
+  address: 127.0.0.1
+  port: 63070
+  servlet:
+    context-path: /auth
+
+spring:
+  application:
+    name: auth-api
+  datasource:
+    url: "jdbc:mysql://127.0.0.1:13306/xc_users?sslMode=DISABLED&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
+    username: xc_auth_app
+    password: ${XC_AUTH_DB_PASSWORD:d713d0afb98f1956aeb7f2a56c7366994f82114f}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+        ip: 127.0.0.1
+
+management:
+  endpoint:
+    health:
+      show-components: always

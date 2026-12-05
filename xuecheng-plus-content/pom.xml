@@ -1,0 +1,17 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.xuecheng</groupId>
+        <artifactId>xuecheng-plus-parent</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+        <relativePath>../xuecheng-plus-parent/pom.xml</relativePath>
+    </parent>
+
+    <artifactId>xuecheng-plus-content</artifactId>
+    <packaging>pom</packaging>
+
+    <modules>
+        <module>xuecheng-plus-content-api</module>
+    </modules>
+</project>

@@ -1,0 +1,23 @@
+server:
+  address: 127.0.0.1
+  port: 63040
+  servlet:
+    context-path: /content
+
+spring:
+  application:
+    name: content-api
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+        ip: 127.0.0.1
+  datasource:
+    url: "jdbc:mysql://127.0.0.1:13306/xc_content?sslMode=DISABLED&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
+    username: xc_content_app
+    password: ${XC_CONTENT_DB_PASSWORD}
+
+management:
+  endpoint:
+    health:
+      show-components: always

@@ -1,0 +1,23 @@
+server:
+  address: 127.0.0.1
+  port: 63010
+
+spring:
+  application:
+    name: xuecheng-gateway
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+        register-enabled: false
+    gateway:
+      routes:
+        - id: content-route
+          uri: lb://content-api
+          predicates:
+            - Path=/content/**
+
+        - id: auth-route
+          uri: lb://auth-api
+          predicates:
+            - Path=/auth/**
