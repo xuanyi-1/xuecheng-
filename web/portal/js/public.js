@@ -1,9 +1,10 @@
 // 添加请求拦截器
   axios.interceptors.request.use(function (config) {
       // 在发送请求向header添加jwt
-      let jwt =getJwt()
-      if(jwt){
-          config.headers['Authorization'] = 'Bearer '+jwt
+      const jwt = getJwt();
+      const target = new URL(config.url, window.location.origin);
+      if (jwt && target.origin === window.location.origin && target.pathname.startsWith('/api/')) {
+          config.headers['Authorization'] = 'Bearer ' + jwt;
       }
       return config;
   }, function (error) {
@@ -15,7 +16,7 @@
       if(data && data.data){
           if(data.data.code && data.data.code =='10001'){
               //需要登录
-              window.location = "http://www.xuecheng-plus.com/sign.html?returnUrl="+ Base64.encode(window.location)
+              showlogin()
           }
       }
       return data

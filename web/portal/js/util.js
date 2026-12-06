@@ -31,38 +31,80 @@ function GetQueryString(name) {
     if(r != null) return decodeURI(r[2]);
     return null;
 }
-// var getActiveUser = function(){
-//     let uid = getCookie("uid")
-//     if(uid){
-//         let activeUserStr = getUserSession("activeUser");
-//         if(activeUserStr){
-//             return JSON.parse(activeUserStr);
-//         }
-//         return ;
-//     }else{
-//         delUserSession("activeUser")
-//     }
-// }
-var getActiveUser = function(){
-    let jwt = getCookie("jwt")
-    if(jwt){
-        let activeUser = getUserInfoFromJwt(jwt)
-        return activeUser;
-    }else{
-        return ;
-    }
- }
+var PORTAL_ACCESS_TOKEN = 'xc_portal_access_token';
 
-//获取jwt令牌
-var getJwt = function(){
-    return getCookie("jwt")
+var getJwt = function () {
+    return getUserSession(PORTAL_ACCESS_TOKEN);
+};
+
+var getActiveUser = function () {
+    const cached = getUserSession('activeUser');
+    if (getJwt() && cached) {
+        try {
+            return JSON.parse(cached);
+        } catch (error) {
+            delUserSession('activeUser');
+        }
+    }
+    return null;
+};
+
+function savePortalLogin(token) {
+    setUserSession(PORTAL_ACCESS_TOKEN, token);
+    delUserSession('activeUser');
 }
-// var getJwt = function(){
-//     let activeUser = getActiveUser()
-//     if(activeUser){
-//         return activeUser.jwt
-//     }
-// }
+
+function clearPortalLogin() {
+    delUserSession(PORTAL_ACCESS_TOKEN);
+    delUserSession('activeUser');
+}
+
+async function loadPortalUser() {
+    const token = getJwt();
+    if (!token) {
+        return null;
+    }
+
+    const response = await fetch('/api/auth/me', {
+        headers: { Authorization: 'Bearer ' + token },
+        cache: 'no-store'
+    });
+    if (token !== getJwt()) {
+        return null;
+    }
+    if (response.status === 401 || response.status === 403) {
+        clearPortalLogin();
+        return null;
+    }
+    if (!response.ok) {
+        throw new Error('暂时无法读取登录状态，请稍后重试');
+    }
+    const student = await response.json();
+    setUserSession('activeUser', JSON.stringify(student));
+    return student;
+}
+
+function portalLoginUrl() {
+    const page = window.location;
+    return '/sign.html?returnUrl=' + encodeURIComponent(page.pathname + page.search + page.hash);
+}
+
+function portalReturnTarget() {
+    const requested = new URLSearchParams(window.location.search).get('returnUrl');
+    if (!requested || !requested.startsWith('/') || requested.startsWith('//')) {
+        return '/';
+    }
+    try {
+        const target = new URL(requested, window.location.origin);
+        if (target.origin === window.location.origin && target.pathname !== '/sign.html') {
+            return target.pathname + target.search + target.hash;
+        }
+    } catch (error) {
+        return '/';
+    }
+    return '/';
+}
+
 //解析jwt令牌，获取用户信息
 var getUserInfoFromJwt = function (jwt) {
     if(!jwt){
@@ -137,8 +179,8 @@ var  checkActiveUser2=  function(){
 }
 
 function logout(){
-    setCookie('jwt','',-1)
-    window.location='/'
+    clearPortalLogin();
+    window.location.assign('/');
 }
 
 function uuid() {
@@ -156,5 +198,5 @@ function uuid() {
 }
 
 function showlogin(){
-    window.location = "http://www.xuecheng-plus.com/sign.html?returnUrl="+ Base64.encode(window.location)
+    window.location.assign(portalLoginUrl());
 }

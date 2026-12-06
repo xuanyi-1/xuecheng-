@@ -1,6 +1,6 @@
 # xuecheng-plus-study
 
-学成在线（xuecheng-plus）微服务学习项目。Spring Boot 2.3.7 + Spring Cloud Hoxton.SR9 + Spring Cloud Alibaba 2.2.6，Nacos 注册中心，MySQL 8，Nginx 托管前端静态资源。
+学成在线（xuecheng-plus）微服务学习项目。使用 Spring Boot 2.3.7、Spring Cloud Hoxton.SR9 和 Spring Cloud Alibaba 2.2.6。MyBatis-Plus 3.4.1 负责数据访问，MySQL 8 存储数据，Nacos 提供服务注册，Nginx 托管学生门户。
 
 ## 模块
 
@@ -11,7 +11,7 @@
 | `xuecheng-plus-auth` | 认证授权（`auth-api`） | 63070 |
 | `xuecheng-plus-gateway` | 网关（`xuecheng-gateway`） | 63010 |
 | `web/portal` | 门户静态站（Nginx 托管） | 8602 |
-| `web/admin` | 运营后台（Vue 3 + TS） | - |
+| `web/admin` | 机构管理端（Vue 2 + TypeScript） | 8601 |
 
 ## 基础设施
 
@@ -25,24 +25,40 @@ docker compose --env-file .env.mysql up -d
 
 ## 启动服务
 
-前置：Nacos 已启动。
+从根目录打包。下面的命令适用于本机 Mac，其他环境选择已安装的 JDK 8。
+
+```bash
+export JAVA_HOME="$(/usr/libexec/java_home -F -v 1.8.0_391)"
+mvn -s .mvn/settings.xml package
+```
+
+三个 Java 服务分别在不同终端启动。每个终端从项目根目录执行，并先设置上面的 `JAVA_HOME`。先启动内容和账号服务，等 Nacos 将 `content-api` 和 `auth-api` 标为健康，再验收网关路由。
 
 ```bash
 # 内容服务（63040）
-mvn -pl xuecheng-plus-content/xuecheng-plus-content-api spring-boot:run
-
-# 认证服务（63070）
-mvn -pl xuecheng-plus-auth spring-boot:run
-
-# 网关（63010）
-mvn -pl xuecheng-plus-gateway spring-boot:run
+export XC_CONTENT_DB_PASSWORD="$(sed -n 's/^XC_CONTENT_DB_PASSWORD=//p' .env.mysql)"
+(cd xuecheng-plus-content/xuecheng-plus-content-api &&
+  "$JAVA_HOME/bin/java" -jar target/xuecheng-plus-content-api-0.0.1-SNAPSHOT.jar)
 ```
 
-启动后可访问各服务的健康检查：
+```bash
+# 账号服务（63070），启用本地注册练习
+export XC_AUTH_DB_PASSWORD="$(sed -n 's/^XC_AUTH_DB_PASSWORD=//p' .env.mysql)"
+export XC_AUTH_JWT_SECRET="$(sed -n 's/^XC_AUTH_JWT_SECRET=//p' .env.mysql)"
+(cd xuecheng-plus-auth &&
+  "$JAVA_HOME/bin/java" -jar target/xuecheng-plus-auth-0.0.1-SNAPSHOT.jar --spring.profiles.active=local)
+```
 
 ```bash
-curl http://127.0.0.1:63070/auth/actuator/health
-curl http://127.0.0.1:63010/content/health
+# 网关（63010）
+"$JAVA_HOME/bin/java" -jar xuecheng-plus-gateway/target/xuecheng-plus-gateway-0.0.1-SNAPSHOT.jar
+```
+
+从门户检查两个服务的数据源，响应的 `components.db.status` 应为 `UP`。
+
+```bash
+curl -fsS http://127.0.0.1:8602/api/content/actuator/health
+curl -fsS http://127.0.0.1:8602/api/auth/actuator/health
 ```
 
 ## 前端
@@ -53,4 +69,630 @@ docker compose --env-file .env.mysql up -d portal   # 门户，http://127.0.0.1:
 
 Nginx 配置见 `infra/nginx/portal.conf`，其中通过 `sub_filter` 把后端的 `www.xuecheng-plus.com` / `teacher.xuecheng-plus.com` 域名重写到本地地址。
 
-运营后台 `web/admin` 为 Vue CLI 工程，需先 `npm install` 再 `npm run build` 产出 `dist`。
+机构管理端使用 Vue CLI 4，开发入口为 `http://127.0.0.1:8601/`。在项目根目录打开一个新终端运行下面的命令。
+
+```bash
+cd web/admin
+npm ci --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org
+npm run serve:local
+```
+
+## 课程教程
+
+### 第 2 课 · MySQL 与 MyBatis-Plus
+
+先用 Compose 启动 MySQL，分别导入 `xc_content.sql` 和 `xc_users.sql`，再启动内容服务。父工程的 [POM](xuecheng-plus-parent/pom.xml) 统一管理 MyBatis-Plus 和 MySQL Connector/J 的版本，内容与账号服务在各自的 POM 中引入这些依赖。本课用 Actuator 的 `db` 组件验收连接。
+
+```xml
+<dependency>
+    <groupId>com.baomidou</groupId>
+    <artifactId>mybatis-plus-boot-starter</artifactId>
+</dependency>
+```
+
+### 第 4 课 · 学生注册
+
+账号服务使用 `xc_auth_app` 访问 `xc_users`。此账号在 `xc_user` 和 `xc_user_role` 上需要 `SELECT, INSERT`，在 `xc_role` 上需要 `SELECT`。启动时将本机 `.env.mysql` 中的 `XC_AUTH_DB_PASSWORD` 注入进程环境。
+
+账号模块采用 Service 接口和实现类分层。原课的 [AuthService](https://github.com/Cyborg2077/xuecheng-plus/blob/7563d7b1114e284b106b9ebff2a78c4d64a94b58/xuecheng-plus-auth/src/main/java/com/xuecheng/ucenter/service/AuthService.java) 和 [PasswordAuthServiceImpl](https://github.com/Cyborg2077/xuecheng-plus/blob/7563d7b1114e284b106b9ebff2a78c4d64a94b58/xuecheng-plus-auth/src/main/java/com/xuecheng/ucenter/service/impl/PasswordAuthServiceImpl.java) 用同样的方式组织认证逻辑。这里沿用它的命名约定，Spring 也支持直接把具体类注册为 Service。
+
+```text
+com.xuecheng.auth
+├── api/RegistrationController.java
+├── config/PasswordEncoderConfig.java
+├── dto/RegistrationRequest.java
+├── entity/
+├── mapper/
+└── service/
+    ├── RegistrationService.java
+    ├── impl/RegistrationServiceImpl.java
+    └── local/LocalVerificationCodeService.java
+```
+
+1. **映射表并注册 Mapper。** [XcUser](xuecheng-plus-auth/src/main/java/com/xuecheng/auth/entity/XcUser.java)、[XcRole](xuecheng-plus-auth/src/main/java/com/xuecheng/auth/entity/XcRole.java) 和 [XcUserRole](xuecheng-plus-auth/src/main/java/com/xuecheng/auth/entity/XcUserRole.java) 用 `@TableName` 映射表名，用 `@TableId(type = IdType.INPUT)` 指定应用生成主键。对应 Mapper 继承 `BaseMapper`，由 [AuthApplication](xuecheng-plus-auth/src/main/java/com/xuecheng/auth/AuthApplication.java) 的 `@MapperScan` 注册。
+2. **定义表单和 Service 接口。** [RegistrationRequest](xuecheng-plus-auth/src/main/java/com/xuecheng/auth/dto/RegistrationRequest.java) 用 Bean Validation 检查表单字段，用 `@JsonProperty` 保持现有门户字段兼容。随后在 [RegistrationService](xuecheng-plus-auth/src/main/java/com/xuecheng/auth/service/RegistrationService.java) 声明 `createStudent(RegistrationRequest request)`。Controller 通过构造器注入这个接口。
+3. **编写 Service 实现。** [RegistrationServiceImpl](xuecheng-plus-auth/src/main/java/com/xuecheng/auth/service/impl/RegistrationServiceImpl.java) 实现业务校验、验证码占用和入库。事务提交后消费验证码，确认回滚后释放仍有效的验证码供重试。在公开的 `@Transactional` 方法中查询启用的 `student` 角色，并调用 `userMapper.insert(user)` 和 `userRoleMapper.insert(userRole)`。密码由 [PasswordEncoderConfig](xuecheng-plus-auth/src/main/java/com/xuecheng/auth/config/PasswordEncoderConfig.java) 提供的 BCrypt 编码器处理。重复账号返回 HTTP 409，角色写入失败会回滚用户记录。
+4. **接上门户接口。** [RegistrationController](xuecheng-plus-auth/src/main/java/com/xuecheng/auth/api/RegistrationController.java) 负责请求绑定、字段校验和响应。门户的 `POST /api/checkcode/phone` 经网关转到 `/auth/checkcode/phone`，`POST /api/auth/register` 经 `/auth/**` 路由到注册方法。两条规则见 [Gateway 路由](xuecheng-plus-gateway/src/main/resources/application.yml)。
+5. **启用本地验证码并验收。** 使用 `local` profile 启动账号服务，打开 [学生注册页](http://127.0.0.1:8602/register.html)，输入练习手机号 `19900000001`。从账号服务终端取六位码，用新账号提交，预期 HTTP 201。[LocalVerificationCodeService](xuecheng-plus-auth/src/main/java/com/xuecheng/auth/service/local/LocalVerificationCodeService.java) 保证验证码单次有效，且同一手机号在签发后的 30 秒内再次申请会收到 HTTP 429。测试重复账号时，使用有效验证码重复提交已存在的账号。收到 HTTP 409 后，可以在验证码有效期内改正账号并重新提交。
+
+在 `xc_users` 中查询刚注册的账号。将 `phase4_demo` 换成你在页面填写的账号。预期得到一行 `student`，密码哈希长度为 `60`。
+
+```sql
+SELECT u.username, u.utype, r.role_code,
+       CHAR_LENGTH(u.password) AS hash_length
+FROM xc_user u
+JOIN xc_user_role ur ON ur.user_id = u.id
+JOIN xc_role r ON r.id = ur.role_id
+WHERE u.username = 'phase4_demo';
+```
+
+### 第 5 课 · 学生登录
+
+先用第 4 课注册自己的学生账号。第五课复用 `entity/XcUser.java`、`mapper/XcUserMapper.java` 和 `config/PasswordEncoderConfig.java`。先确认 MySQL、Nacos 和门户已启动，账号服务的健康检查通过。完成登录接口后，再用同一个账号验收。
+
+| 请求 | 验收结果 |
+| --- | --- |
+| `POST /api/auth/login` | 正确账号密码时返回 HTTP 200 和 `access_token` |
+| `POST /api/auth/login` | 账号不存在或密码错误时返回 HTTP 401 和 `errMessage` |
+| `POST /api/auth/login` | 必填字段为空时返回 HTTP 400 和 `errMessage` |
+| `GET /api/auth/me` | 带有效 Bearer 令牌时返回 `userid`、`username`、`name`，缺少令牌或签名无效时返回 HTTP 401 |
+
+两个请求经门户去掉 `/api` 前缀，再走 Gateway 的 `/auth/**` 路由。所有 Java 路径都相对 `xuecheng-plus-auth/src/main/java/com/xuecheng/auth/`。按下表的顺序创建文件，每个文件的完整代码都在对应步骤中。
+
+| 步骤 | 创建顺序 | 依赖 |
+| --- | --- | --- |
+| 1 | 修改账号模块 `pom.xml`，生成本地 JWT 密钥 | 第 4 课项目和 `.env.mysql` |
+| 2 | `dto/LoginRequest.java` → `service/LoginService.java` | Web 和表单校验依赖 |
+| 3 | 阅读 Spring Security 的 `UserDetailsService` → `security/StudentPrincipal.java` → `service/impl/StudentUserDetailsServiceImpl.java` | 第 1 步的 Starter、第 4 课的 `XcUserMapper` |
+| 4 | `config/JwtConfig.java` | 第 1 步的 Starter 和签名密钥 |
+| 5 | `config/AuthSecurityConfig.java` | 第 3 步的账号加载器、第 4 步的 `JwtDecoder`、注册用的 `PasswordEncoder` |
+| 6 | `service/impl/LoginServiceImpl.java` | 第 2 步的 `LoginService`、第 3 步的 `StudentPrincipal`、第 4 步的密钥、第 5 步的 `AuthenticationManager` |
+| 7 | `vo/LoginTokenVO.java`、`vo/StudentProfileVO.java`、`vo/ErrorVO.java` | 门户已使用的 JSON 字段 |
+| 8 | `api/LoginController.java` | 第 2 步的 `LoginService` 接口、第 6 步的实现 Bean、第 7 步的 VO |
+| 9 | 打包并验收 | 账号服务、Nacos、Gateway 和门户 |
+
+#### 1. 添加依赖和签名密钥
+
+确认 `xuecheng-plus-auth/pom.xml` 的 `<dependencies>` 中有以下 Starter。如果 POM 中已经有这一条，重新加载 Maven 即可。
+
+```xml
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+</dependency>
+```
+
+Spring Boot 2.3.7 通过这个 Starter 引入 `spring-security-core`。第 3 步用到的 `UserDetailsService` 和 `AuthorityUtils` 都来自这个依赖。 [Starter 依赖定义](https://raw.githubusercontent.com/spring-projects/spring-boot/v2.3.7.RELEASE/spring-boot-project/spring-boot-starters/spring-boot-starter-oauth2-resource-server/build.gradle)
+
+从项目根目录运行以下命令，为本地练习生成 32 字节的签名密钥。后续启动账号服务时继续读取同一个值。
+
+```bash
+if ! rg -q '^XC_AUTH_JWT_SECRET=' .env.mysql; then
+  chmod 600 .env.mysql
+  printf 'XC_AUTH_JWT_SECRET=%s\n' "$(openssl rand -base64 32)" >> .env.mysql
+fi
+```
+
+#### 2. 定义 DTO 和 Service 接口
+
+先创建 `LoginRequest` 接收 JSON 表单，再创建 `LoginService` 声明登录操作。第 6 步会实现该接口。`login` 返回签好的 JWT，第 8 步的 Controller 会用第 7 步定义的 `LoginTokenVO` 返回它。
+
+##### `dto/LoginRequest.java`
+
+```java
+package com.xuecheng.auth.dto;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.Size;
+
+public class LoginRequest {
+
+    @NotBlank(message = "请输入账号")
+    @Size(max = 45, message = "账号最多45个字符")
+    private String username;
+
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    @NotBlank(message = "请输入密码")
+    @Size(max = 72, message = "密码最多72个字符")
+    private String password;
+
+    public String getUsername() {
+        return username;
+    }
+
+    public void setUsername(String username) {
+        this.username = username;
+    }
+
+    public String getPassword() {
+        return password;
+    }
+
+    public void setPassword(String password) {
+        this.password = password;
+    }
+}
+```
+
+##### `service/LoginService.java`
+
+```java
+package com.xuecheng.auth.service;
+
+import com.xuecheng.auth.dto.LoginRequest;
+
+public interface LoginService {
+
+    String login(LoginRequest request);
+}
+```
+
+#### 3. 先看框架接口，再实现学生账号查询
+
+`LoginService` 是项目自己的业务接口。这里的账号查询实现使用 Spring Security 已经定义好的 `org.springframework.security.core.userdetails.UserDetailsService`，它声明 `UserDetails loadUserByUsername(String username)`。在 IDE 中跳转到接口定义后，直接实现这一个方法即可。 [Spring Security 5.3.6 接口源码](https://raw.githubusercontent.com/spring-projects/spring-security/5.3.6.RELEASE/core/src/main/java/org/springframework/security/core/userdetails/UserDetailsService.java)
+
+先创建 `StudentPrincipal` 保存认证需要的用户名、密码哈希和权限，以及签发 JWT 需要的学生 ID 和昵称。再创建查询实现，用 MyBatis-Plus 查出学生并构造 `StudentPrincipal`。
+
+##### `security/StudentPrincipal.java`
+
+```java
+package com.xuecheng.auth.security;
+
+import com.xuecheng.auth.entity.XcUser;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.util.StringUtils;
+
+public class StudentPrincipal extends User {
+
+    private final String userId;
+    private final String displayName;
+
+    public StudentPrincipal(XcUser account) {
+        super(account.getUsername(), account.getPassword(),
+                AuthorityUtils.createAuthorityList("ROLE_STUDENT"));
+        this.userId = account.getId();
+        this.displayName = StringUtils.hasText(account.getNickname())
+                ? account.getNickname() : account.getUsername();
+    }
+
+    public String getUserId() {
+        return userId;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+}
+```
+
+`StudentPrincipal` 是认证过程里的用户对象。`AuthorityUtils` 在这里把 `ROLE_STUDENT` 包装成 Spring Security 能读取的权限列表。第 8 步的 `/me` 用 `StudentProfileVO` 返回门户需要的三个字段。
+
+##### `service/impl/StudentUserDetailsServiceImpl.java`
+
+如果已经按旧版建了空的 `StudentUserDetailsService.java`，在 IDE 中将类和文件一起重命名为 `StudentUserDetailsServiceImpl`，然后填入下面的实现。
+
+```java
+package com.xuecheng.auth.service.impl;
+
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.xuecheng.auth.entity.XcUser;
+import com.xuecheng.auth.mapper.XcUserMapper;
+import com.xuecheng.auth.security.StudentPrincipal;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+
+@Service
+public class StudentUserDetailsServiceImpl implements UserDetailsService {
+
+    private static final String STUDENT_TYPE = "101001";
+    private static final String ACTIVE_STATUS = "1";
+
+    private final XcUserMapper users;
+
+    public StudentUserDetailsServiceImpl(XcUserMapper users) {
+        this.users = users;
+    }
+
+    @Override
+    public UserDetails loadUserByUsername(String username) {
+        XcUser account = users.selectOne(Wrappers.<XcUser>lambdaQuery()
+            .select(XcUser::getId, XcUser::getUsername, XcUser::getPassword, XcUser::getNickname)
+            .eq(XcUser::getUsername, username)
+            .eq(XcUser::getUtype, STUDENT_TYPE)
+            .eq(XcUser::getStatus, ACTIVE_STATUS));
+        if (account == null || !StringUtils.hasText(account.getPassword())) {
+            throw new UsernameNotFoundException("账号或密码错误");
+        }
+        return new StudentPrincipal(account);
+    }
+}
+```
+
+查询条件是用户名、学生类型 `101001` 和启用状态 `1`。查不到可用账号时抛出 `UsernameNotFoundException`，密码比对由第 5 步配置的 `DaoAuthenticationProvider` 处理。
+
+**第一个检查点。** 用 JDK 8 从根目录编译账号模块，看到 `BUILD SUCCESS` 后再继续。第 4 至第 8 步也可以用同一条命令检查代码。第 9 步再重新启动服务并打通请求。
+
+```bash
+mvn -s .mvn/settings.xml -pl xuecheng-plus-auth -am compile
+```
+
+#### 4. 先准备 JWT 密钥与验签 Bean
+
+`JwtConfig` 暴露两个 Bean。`SecretKey` 会在第 6 步用于 HS256 签名。`JwtDecoder` 会在第 5 步接到过滤链上，检查 Bearer 令牌的签名、时间、签发方和受众。两个 Bean 使用第 1 步的同一把密钥。 [Spring Security JWT 验签](https://docs.spring.io/spring-security/site/docs/5.3.6.RELEASE/reference/html5/)
+
+##### `config/JwtConfig.java`
+
+```java
+package com.xuecheng.auth.config;
+
+import java.util.Arrays;
+import java.util.Base64;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.util.Assert;
+
+@Configuration
+public class JwtConfig {
+
+    public static final String ISSUER = "xuecheng-auth";
+    public static final String AUDIENCE = "xuecheng-portal";
+
+    @Bean
+    public SecretKey portalJwtKey(@Value("${XC_AUTH_JWT_SECRET}") String secret) {
+        byte[] bytes = Base64.getDecoder().decode(secret);
+        Assert.isTrue(bytes.length >= 32, "JWT 签名密钥至少需要 32 字节");
+        return new SecretKeySpec(bytes, "HmacSHA256");
+    }
+
+    @Bean
+    public JwtDecoder jwtDecoder(SecretKey portalJwtKey) {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(portalJwtKey).build();
+        OAuth2TokenValidator<Jwt> portalToken = jwt -> {
+            if (jwt.getExpiresAt() != null && jwt.getAudience() != null
+                    && jwt.getAudience().contains(AUDIENCE)) {
+                return OAuth2TokenValidatorResult.success();
+            }
+            return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
+        };
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(Arrays.asList(
+            JwtValidators.createDefaultWithIssuer(ISSUER), portalToken
+        )));
+        return decoder;
+    }
+}
+```
+
+#### 5. 接入密码认证和 JWT 过滤链
+
+把第 3 步的 `UserDetailsService` 和第 4 课的 BCrypt `PasswordEncoder` 交给 `DaoAuthenticationProvider`。认证时它先查学生，再比较用户提交的密码与数据库里的哈希。配置通过接口类型注入账号查询实现。
+
+HTTP 规则放行登录、注册、验证码和健康检查，其余请求必须带有效令牌。账号服务的 `context-path` 是 `/auth`，因此这里的匹配规则使用 `/login` 和 `/register`。`oauth2ResourceServer().jwt()` 会使用第 4 步注册好的 `JwtDecoder`。 [Spring Security 账号密码认证](https://docs.spring.io/spring-security/site/docs/5.3.6.RELEASE/reference/html5/#servlet-authentication-daoauthenticationprovider)
+
+##### `config/AuthSecurityConfig.java`
+
+```java
+package com.xuecheng.auth.config;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configuration.WebSecurityConfigurerAdapter;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+@Configuration
+@EnableWebSecurity
+public class AuthSecurityConfig extends WebSecurityConfigurerAdapter {
+
+    @Bean
+    public AuthenticationManager loginAuthenticationManager(
+            UserDetailsService users, PasswordEncoder passwordEncoder) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
+        provider.setUserDetailsService(users);
+        provider.setPasswordEncoder(passwordEncoder);
+        return new ProviderManager(provider);
+    }
+
+    @Override
+    protected void configure(HttpSecurity http) throws Exception {
+        http
+            .csrf().disable()
+            .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+            .and()
+            .authorizeRequests()
+                .antMatchers("/error").permitAll()
+                .antMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
+                .antMatchers(HttpMethod.POST, "/login", "/register", "/checkcode/phone").permitAll()
+                .anyRequest().authenticated()
+            .and()
+            .oauth2ResourceServer().jwt();
+    }
+}
+```
+
+#### 6. 实现登录业务并签发令牌
+
+`LoginServiceImpl` 实现第 2 步的 `LoginService`，通过 `AuthenticationManager` 完成账号密码认证。认证通过后，取出 `StudentPrincipal`，用用户 ID 作为 JWT 的主体，并附上门户要展示的用户名和昵称。令牌有效期设为 30 分钟。
+
+##### `service/impl/LoginServiceImpl.java`
+
+```java
+package com.xuecheng.auth.service.impl;
+
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import com.xuecheng.auth.config.JwtConfig;
+import com.xuecheng.auth.dto.LoginRequest;
+import com.xuecheng.auth.security.StudentPrincipal;
+import com.xuecheng.auth.service.LoginService;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Date;
+import javax.crypto.SecretKey;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class LoginServiceImpl implements LoginService {
+
+    private static final int TOKEN_SECONDS = 1800;
+    private static final int BCRYPT_MAX_BYTES = 72;
+
+    private final AuthenticationManager authenticationManager;
+    private final SecretKey portalJwtKey;
+
+    public LoginServiceImpl(AuthenticationManager authenticationManager, SecretKey portalJwtKey) {
+        this.authenticationManager = authenticationManager;
+        this.portalJwtKey = portalJwtKey;
+    }
+
+    @Override
+    public String login(LoginRequest request) {
+        String password = request.getPassword();
+        if (password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "账号或密码错误");
+        }
+
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.getUsername().trim(), password)
+            );
+        } catch (AuthenticationException error) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "账号或密码错误", error);
+        }
+
+        StudentPrincipal student = (StudentPrincipal) authentication.getPrincipal();
+        Instant now = Instant.now();
+        JWTClaimsSet claims = new JWTClaimsSet.Builder()
+                .subject(student.getUserId())
+                .issuer(JwtConfig.ISSUER)
+                .audience(JwtConfig.AUDIENCE)
+                .issueTime(Date.from(now))
+                .expirationTime(Date.from(now.plusSeconds(TOKEN_SECONDS)))
+                .claim("preferred_username", student.getUsername())
+                .claim("name", student.getDisplayName())
+                .build();
+
+        try {
+            SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
+            jwt.sign(new MACSigner(portalJwtKey.getEncoded()));
+            return jwt.serialize();
+        } catch (JOSEException error) {
+            throw new IllegalStateException("签发登录令牌失败", error);
+        }
+    }
+}
+```
+
+#### 7. 定义接口返回的 VO
+
+本课用 `LoginRequest`（DTO）接收表单，用 `XcUser`（Entity）映射数据库记录，用 `vo` 包里的类定义接口响应。VO 在这里指 View Object。三个 VO 都通过构造器接收数据，Spring MVC 用 Jackson 将它们序列化成 JSON。
+
+| 返回类 | 使用位置 | JSON 字段 |
+| --- | --- | --- |
+| `LoginTokenVO` | 登录成功 | `access_token` |
+| `StudentProfileVO` | 查询当前学生成功 | `userid`、`username`、`name` |
+| `ErrorVO` | 登录失败或表单校验失败 | `errMessage` |
+
+##### `vo/LoginTokenVO.java`
+
+```java
+package com.xuecheng.auth.vo;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+public class LoginTokenVO {
+
+    private final String accessToken;
+
+    public LoginTokenVO(String accessToken) {
+        this.accessToken = accessToken;
+    }
+
+    @JsonProperty("access_token")
+    public String getAccessToken() {
+        return accessToken;
+    }
+}
+```
+
+##### `vo/StudentProfileVO.java`
+
+```java
+package com.xuecheng.auth.vo;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+public class StudentProfileVO {
+
+    private final String userId;
+    private final String username;
+    private final String name;
+
+    public StudentProfileVO(String userId, String username, String name) {
+        this.userId = userId;
+        this.username = username;
+        this.name = name;
+    }
+
+    @JsonProperty("userid")
+    public String getUserId() {
+        return userId;
+    }
+
+    public String getUsername() {
+        return username;
+    }
+
+    public String getName() {
+        return name;
+    }
+}
+```
+
+##### `vo/ErrorVO.java`
+
+```java
+package com.xuecheng.auth.vo;
+
+public class ErrorVO {
+
+    private final String errMessage;
+
+    public ErrorVO(String errMessage) {
+        this.errMessage = errMessage;
+    }
+
+    public String getErrMessage() {
+        return errMessage;
+    }
+}
+```
+
+`@JsonProperty` 让 Java 使用驼峰命名，同时保留门户读取的 `access_token` 和 `userid`。`ErrorVO` 只定义错误消息字段，HTTP 状态码由 Controller 的异常处理方法设置。
+
+#### 8. 编写登录和查询当前用户接口
+
+`POST /login` 把校验通过的表单交给 `LoginService`，再把签好的 JWT 装进 `LoginTokenVO`。`GET /me` 从已经验签的 `Jwt` 取出用户 ID、用户名和昵称，构造 `StudentProfileVO`。登录失败和表单校验失败统一用 `ErrorVO` 返回错误消息。
+
+##### `api/LoginController.java`
+
+```java
+package com.xuecheng.auth.api;
+
+import com.xuecheng.auth.dto.LoginRequest;
+import com.xuecheng.auth.service.LoginService;
+import com.xuecheng.auth.vo.ErrorVO;
+import com.xuecheng.auth.vo.LoginTokenVO;
+import com.xuecheng.auth.vo.StudentProfileVO;
+import javax.validation.Valid;
+
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+public class LoginController {
+
+    private final LoginService logins;
+
+    public LoginController(LoginService logins) {
+        this.logins = logins;
+    }
+
+    @PostMapping("/login")
+    public ResponseEntity<LoginTokenVO> login(@Valid @RequestBody LoginRequest request) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(new LoginTokenVO(logins.login(request)));
+    }
+
+    @GetMapping("/me")
+    public StudentProfileVO me(@AuthenticationPrincipal Jwt jwt) {
+        return new StudentProfileVO(
+                jwt.getSubject(),
+                jwt.getClaimAsString("preferred_username"),
+                jwt.getClaimAsString("name"));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ErrorVO> loginError(ResponseStatusException error) {
+        return ResponseEntity.status(error.getStatus())
+                .body(new ErrorVO(error.getReason()));
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorVO invalidRequest(MethodArgumentNotValidException error) {
+        FieldError fieldError = error.getBindingResult().getFieldError();
+        String message = fieldError == null ? "登录资料有误" : fieldError.getDefaultMessage();
+        return new ErrorVO(message);
+    }
+}
+```
+
+#### 9. 打包并验收登录、刷新和退出
+
+在根目录使用 JDK 8 执行 `mvn -s .mvn/settings.xml package`，再按 [启动服务](#启动服务) 的命令重启账号服务，让它读到 `XC_AUTH_JWT_SECRET`。先检查账号服务直连健康状态，再检查 Nginx 和网关的转发。两个响应的 `components.db.status` 都应为 `UP`。
+
+```bash
+curl -fsS http://127.0.0.1:63070/auth/actuator/health
+curl -fsS http://127.0.0.1:8602/api/auth/actuator/health
+```
+
+打开[门户登录页](http://127.0.0.1:8602/sign.html)，在浏览器网络面板确认以下请求。
+
+1. 输入刚注册的账号，故意输错一次密码。页面应提示「账号或密码错误」，网络面板显示 HTTP 401，响应 JSON 为 `{"errMessage":"账号或密码错误"}`。
+2. 输入正确密码。登录接口应返回 HTTP 200，响应 JSON 的字段名为 `access_token`。门户跳回首页，页头显示学生昵称。刷新后，`GET /api/auth/me` 应返回 HTTP 200，响应 JSON 的字段为 `userid`、`username`、`name`。
+3. 点击页头「退出」并确认。当前标签页的令牌会被清除。用下方命令验证缺少令牌或收到无效令牌时，接口均返回 HTTP 401。
+
+```bash
+curl -i http://127.0.0.1:8602/api/auth/me
+curl -i -H 'Authorization: Bearer invalid-token' http://127.0.0.1:8602/api/auth/me
+```
+
+门户发送登录请求时把账号和密码放在 JSON 请求体中。获取的令牌存放在当前标签页，通过同源请求的 `Authorization` 头发送。退出清除浏览器中的令牌，服务端按签发时设置的 30 分钟有效期验签。

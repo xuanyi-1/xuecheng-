@@ -21,3 +21,11 @@ spring:
           uri: lb://auth-api
           predicates:
             - Path=/auth/**
+
+        - id: registration-code-route
+          uri: lb://auth-api
+          predicates:
+            - Path=/checkcode/phone
+            - Method=POST
+          filters:
+            - SetPath=/auth/checkcode/phone

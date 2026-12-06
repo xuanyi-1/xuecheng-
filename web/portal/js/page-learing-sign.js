@@ -24,22 +24,6 @@ $('.sign,.reg').click(function(){
     $('.regItem').addClass('show')
 	}
 })
-/* 登录验证 */
-$('.submitBut').click(function(){
-	var username = $('[name=username]');
-	var password = $('[name=password]');
-	if(username.val() == ""){
-		username.siblings('.proof').show().text('登录名不能为空');;
-	}else{
-		username.siblings('.proof').hide();
-	}
-	if(password.val() == ""){
-		password.siblings('.proof').show().text('密码不能为空');;
-	}else{
-		password.siblings('.proof').hide();
-	}
-})
-
 /* 注册验证 */
 $('.registerBut').click(function(){
   var phone = $('[name=phone]');
@@ -101,8 +85,17 @@ $('.codeSub').bind('click',phoCde)
 
 
  /*登录*/
- const loginSubmit = (params) => {
-      return  requestPostForm('/api/auth/oauth/token?'+params,{});
+ const loginSubmit = async (credentials) => {
+      const response = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(credentials)
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+          throw new Error(body.errMessage || '登录失败，请稍后重试');
+      }
+      return body;
   }
   /*验证码*/
   const getCheckCodeSubmit = () => {
