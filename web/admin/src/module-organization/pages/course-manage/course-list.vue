@@ -15,18 +15,19 @@
       <el-input
         class="el-input"
         placeholder="课程名称"
+        aria-label="课程名称"
         suffix-icon="el-icon-search"
         v-model="listQueryData.courseName"
       />
-      <el-select v-model="listQueryData.auditStatus" placeholder="请选择">
+      <el-select v-model="listQueryData.auditStatus" placeholder="审核状态" clearable>
         <el-option
-          v-for="item in aduitStatusOptions" 
+          v-for="item in auditStatusOptions"
           :key="item.code"
           :label="item.desc"
           :value="item.code"
         ></el-option>
       </el-select>
-     <el-select v-model="listQueryData.publishStatus" placeholder="请选择">
+      <el-select v-model="listQueryData.publishStatus" placeholder="发布状态" clearable>
         <el-option
           v-for="item in coursePublishStatus"
           :key="item.code"
@@ -40,6 +41,7 @@
     <el-table
       class="dataList"
       v-loading="listLoading"
+      :aria-busy="listLoading"
       :data="listData.items"
       border
       style="width: 100%"
@@ -129,9 +131,9 @@
       <Pagination
         v-show="listData.counts > 0"
         :total="listData.counts"
-        :page.sync="listQuery.pageNo"
-        :limit.sync="listQuery.pageSize"
-        @pagination="getList"
+        :page="listQuery.pageNo"
+        :limit="listQuery.pageSize"
+        @pagination="handlePagination"
       />
     </div>
 
@@ -147,10 +149,10 @@ import Pagination from '@/components/pagination/index.vue'
 import CourseAddTypeDialog from './course-addtype-dialog.vue'
 import { IKVData } from '@/api/types' // 通用 interface
 import {
-  AUDIT_STATUS,
+  AUDIT_STATUS as SYSTEM_AUDIT_STATUS,
   COURSE_CHARGE_TYPE_STATUS,
-  COUSE_PUBLIC_STATUS,
-  COUSE_TYPE_STATUS
+  COUSE_PUBLIC_STATUS as SYSTEM_PUBLISH_STATUS,
+  COUSE_TYPE_STATUS as SYSTEM_TEACHMODE_STATUS
 } from '@/api/constants' // 通用常量定义
 import {
   list,
@@ -161,6 +163,24 @@ import {
 } from '@/api/courses' // api interface 课程
 import { ICoursePageList, ICourseBaseDTO } from '@/entity/course-page-list'
 import MixinTools from '@/utils/mixins.vue'
+
+const AUDIT_STATUS = SYSTEM_AUDIT_STATUS.length ? SYSTEM_AUDIT_STATUS : [
+  { code: '202001', desc: '审核未通过' },
+  { code: '202002', desc: '未提交' },
+  { code: '202003', desc: '已提交' },
+  { code: '202004', desc: '审核通过' }
+]
+
+const COUSE_PUBLIC_STATUS = SYSTEM_PUBLISH_STATUS.length ? SYSTEM_PUBLISH_STATUS : [
+  { code: '203001', desc: '未发布' },
+  { code: '203002', desc: '已发布' },
+  { code: '203003', desc: '下线' }
+]
+
+const COUSE_TYPE_STATUS = SYSTEM_TEACHMODE_STATUS.length ? SYSTEM_TEACHMODE_STATUS : [
+  { code: '200002', desc: '录播' },
+  { code: '200003', desc: '直播' }
+]
 
 @Component({
   name: 'CourseList',
@@ -198,7 +218,7 @@ import MixinTools from '@/utils/mixins.vue'
 export default class extends mixins(MixinTools) {
   // 数据
   // 审核类型
-  private aduitStatusOptions: IKVData[] = AUDIT_STATUS
+  private auditStatusOptions: IKVData[] = AUDIT_STATUS
 
   private coursePublishStatus: IKVData[] = COUSE_PUBLIC_STATUS
 
@@ -208,6 +228,7 @@ export default class extends mixins(MixinTools) {
   // 查询
   private listData: ICoursePageList = {} // 数据体
   private listLoading: boolean = false // 是否载入中
+  private listRequestId = 0
   // api params
   private listQuery = {
     pageNo: 1,
@@ -216,24 +237,35 @@ export default class extends mixins(MixinTools) {
   // api post body
   private listQueryData = {
     courseName: '',
-    auditStatus: ''
+    auditStatus: '',
+    publishStatus: ''
   }
 
   // 业务函数
   private async getList() {
+    const requestId = ++this.listRequestId
     this.listLoading = true
     try {
-      this.listData = await list(this.listQuery, this.listQueryData)
+      const result = await list({ ...this.listQuery }, { ...this.listQueryData })
+      if (requestId === this.listRequestId) {
+        this.listData = result
+      }
     } catch {
       // 请求拦截器会显示错误，保留当前列表。
     } finally {
-      this.listLoading = false
+      if (requestId === this.listRequestId) {
+        this.listLoading = false
+      }
     }
   }
 
-  // 生命周期 life
-  created() {
-    // this.getList();
+  private handlePagination({ page, limit }: { page: number; limit: number }) {
+    const pageNo = limit === this.listQuery.pageSize ? page : 1
+    if (pageNo === this.listQuery.pageNo && limit === this.listQuery.pageSize) {
+      return
+    }
+    this.listQuery = { pageNo, pageSize: limit }
+    this.getList()
   }
 
   // 事件 handle
@@ -346,16 +378,9 @@ export default class extends mixins(MixinTools) {
   // 监控 watch
   // 搜索栏
   @Watch('listQueryData', { deep: true, immediate: true })
-  private watchListQueryData(newVal: string) {
-    if (newVal == '') {
-      return
-    }
-    this.getList()
-  }
-  // 翻页 pageSize
-  @Watch('listQuery.pageSize', { immediate: true })
-  private watchListQueryPageSize(newVal: number) {
+  private watchListQueryData() {
     this.listQuery.pageNo = 1
+    this.getList()
   }
 }
 </script>

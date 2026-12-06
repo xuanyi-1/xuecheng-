@@ -9,11 +9,10 @@
     <!-- 大纲列表 -->
     <div class="outline">
       <el-tree
-        v-if="outlineData.teachPlanTreeNodes"
-        :data="outlineData.teachPlanTreeNodes"
+        :data="outlineData"
         node-key="teachPlanId"
         :props="defaultProps"
-        :default-expanded-keys="outlineData.teachPlanTreeNodes.map(item=> item.teachPlanId)"
+        :default-expanded-keys="outlineData.map(item => item.teachPlanId)"
       >
         <!-- 自定义行 -->
         <template slot-scope="{ node, data }">
@@ -197,7 +196,7 @@ export default class extends mixins(MixinTools) {
   @Prop({ type: String })
   teachmode!: string
 
-  private outlineData!: ICourseOutlineTreeNode
+  private outlineData: ICourseOutlineTreeNode[] = []
   private defaultProps = {
     children: 'teachPlanTreeNodes',
     label: 'pname'
@@ -207,16 +206,6 @@ export default class extends mixins(MixinTools) {
   private curSelectNode: any = {} // 当前操作的媒体
   private selectType: string = '' // video file doc
   private selectTypeTitle: string = ''
-
-  constructor(props) {
-    super(props)
-    this.outlineData = {
-      courseId: this.courseBaseId,
-      mediaType: '',
-      pname: '',
-      teachPlanTreeNodes: []
-    }
-  }
 
   /*
    功能函数
@@ -232,51 +221,20 @@ export default class extends mixins(MixinTools) {
 
   // 读取大纲
   public async getList() {
-    if (this.courseBaseId != 0) {
-      let data = await getOutline(this.courseBaseId)
-      // debugger
-
-      // 设置可编辑状态
-      // 二级
-      // if (
-      //   data.teachPlanTreeNodes !== null &&
-      //   data.teachPlanTreeNodes !== undefined
-      // ) {
-      //   data.teachPlanTreeNodes = data.teachPlanTreeNodes.map((v: any) => {
-      //     // this.$set(v, 'edit', false) // https://vuejs.org/v2/guide/reactivity.html
-      //     v.ctlEditTitle = false
-      //     v.ctlBarShow = false
-      //     // 三级
-      //     if (v.teachPlanTreeNodes !== null) {
-      //       v.teachPlanTreeNodes = v.teachPlanTreeNodes.map((v: any) => {
-      //         v.ctlEditTitle = false
-      //         v.ctlBarShow = false
-      //         return v
-      //       })
-      //     }
-      //     return v
-      //   })
-      // }
-      if (data) {
-        data.teachPlanTreeNodes = data.map((v: any) => {
-          // this.$set(v, 'edit', false) // https://vuejs.org/v2/guide/reactivity.html
-          v.ctlEditTitle = false
-          v.ctlBarShow = false
-          // 三级
-          if (v.teachPlanTreeNodes !== null) {
-            v.teachPlanTreeNodes = v.teachPlanTreeNodes.map((v: any) => {
-              v.ctlEditTitle = false
-              v.ctlBarShow = false
-              return v
-            })
-          }
-          return v
-        })
-      }
-
-      this.outlineData = data
-      // console.log(this.outlineData)
+    if (!this.courseBaseId) {
+      return
     }
+    const data = await getOutline(this.courseBaseId)
+    this.outlineData = (data || []).map(chapter => ({
+      ...chapter,
+      ctlEditTitle: false,
+      ctlBarShow: false,
+      teachPlanTreeNodes: (chapter.teachPlanTreeNodes || []).map(section => ({
+        ...section,
+        ctlEditTitle: false,
+        ctlBarShow: false
+      }))
+    }))
   }
 
   /*
@@ -440,20 +398,13 @@ export default class extends mixins(MixinTools) {
 
   // 删除 媒体
   private async handleDeleteMedia(node: ICourseOutlineTreeNode) {
-    console.log(node)
+    const media = node.teachplanMedia
+    if (!media || media.teachplanId === undefined || !media.mediaId) {
+      return
+    }
     try {
-      if (
-        node.teachplanMedia === undefined ||
-        node.teachplanMedia.teachplanId === undefined
-      ) {
-        return
-      }
       await this.showDeleteConfirm()
-      await mediaUnAssociation(
-        node.teachplanMedia.teachplanId,
-        node.teachplanMedia.mediaId,
-        this.courseBaseId
-      )
+      await mediaUnAssociation(media.teachplanId, media.mediaId, this.courseBaseId)
       this.getList()
     } catch (error) {}
   }

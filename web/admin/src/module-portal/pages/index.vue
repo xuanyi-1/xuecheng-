@@ -3,17 +3,14 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
+import Vue from 'vue'
 
-// @Component({})
-export default {
+export default Vue.extend({
   name: 'app',
-    components: {
-    },
-    created: function () {
-      this.$router.push('/organization/course-list')
-    }
-}
+  created() {
+    this.$router.push('/organization/course-list')
+  }
+})
 </script>
 
 <style lang="scss" scoped>

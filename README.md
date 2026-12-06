@@ -35,10 +35,10 @@ mvn -s .mvn/settings.xml package
 三个 Java 服务分别在不同终端启动。每个终端从项目根目录执行，并先设置上面的 `JAVA_HOME`。先启动内容和账号服务，等 Nacos 将 `content-api` 和 `auth-api` 标为健康，再验收网关路由。
 
 ```bash
-# 内容服务（63040）
+# 内容服务（63040），启用本地机构课程列表
 export XC_CONTENT_DB_PASSWORD="$(sed -n 's/^XC_CONTENT_DB_PASSWORD=//p' .env.mysql)"
 (cd xuecheng-plus-content/xuecheng-plus-content-api &&
-  "$JAVA_HOME/bin/java" -jar target/xuecheng-plus-content-api-0.0.1-SNAPSHOT.jar)
+  "$JAVA_HOME/bin/java" -jar target/xuecheng-plus-content-api-0.0.1-SNAPSHOT.jar --spring.profiles.active=local)
 ```
 
 ```bash
@@ -76,6 +76,8 @@ cd web/admin
 npm ci --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org
 npm run serve:local
 ```
+
+使用 Node.js 20 打包管理端时，在 `web/admin` 运行 `NODE_OPTIONS=--openssl-legacy-provider npm run build`。
 
 ## 课程教程
 
@@ -696,3 +698,67 @@ curl -i -H 'Authorization: Bearer invalid-token' http://127.0.0.1:8602/api/auth/
 ```
 
 门户发送登录请求时把账号和密码放在 JSON 请求体中。获取的令牌存放在当前标签页，通过同源请求的 `Authorization` 头发送。退出清除浏览器中的令牌，服务端按签发时设置的 30 分钟有效期验签。
+
+### 第 6 课 · 机构课程分页查询
+
+从管理端的课程列表开始。课程名称支持模糊查询，审核状态和发布状态支持精确筛选。管理端通过网关从 `xc_content.course_base` 读取当前练习机构的课程。后续再用同一张表衔接新增、编辑和发布。 [原项目的内容管理笔记](https://cyborg2077.github.io/2023/02/02/XuechengOnlinePart2/)
+
+#### 复用现有环境和入口
+
+- 后端在 `xuecheng-plus-content/xuecheng-plus-content-api` 中继续写。现有模块已引入 MyBatis-Plus，账号 `xc_content_app` 连接 `xc_content`。数据库结构和示例数据见 [`xc_content.sql`](infra/mysql/sql/xc_content.sql)。
+- 管理端通过 [`courses.ts`](web/admin/src/api/courses.ts) 请求 `POST /api/content/course/list`。Vue 开发代理去掉 `/api`，Gateway 将 `/content/**` 转发给 `content-api`，服务内的 Controller 映射为 `POST /course/list`。
+- 本地练习由 `application-local.yml` 提供示例机构 `1232141425`，查询时始终按数据库中的 `company_id` 限定范围。接入机构账号后，由认证身份提供机构 ID。
+
+按[启动服务](#启动服务)和[前端](#前端)启动内容服务、网关和管理端后，可以通过管理端代理预检数据源。响应的 `components.db.status` 应为 `UP`。
+
+```bash
+curl -fsS http://127.0.0.1:8601/api/content/actuator/health
+```
+
+在学习库中可用以下只读语句核对示例数据。
+
+```sql
+SELECT company_id, COUNT(*) AS course_count
+FROM course_base
+GROUP BY company_id
+ORDER BY company_id;
+
+SELECT id, name, audit_status, status, create_date
+FROM course_base
+WHERE company_id = 1232141425 AND name LIKE '%java%'
+ORDER BY id DESC;
+```
+
+#### 接口约定
+
+| 位置 | 字段 | 规则 |
+| --- | --- | --- |
+| URL 查询参数 | `pageNo`、`pageSize` | 缺省为 `1`、`10`。页码从 `1` 开始，每页 `1` 至 `100` 条 |
+| JSON 请求体 | `courseName`、`auditStatus`、`publishStatus` | 条件可省略。分别查询 `name`、`audit_status`、`status` |
+| JSON 响应 | `items`、`counts`、`page`、`pageSize` | 每页按 `id` 降序。`counts` 是符合条件的总条数 |
+| `items` 中的课程 | `id`、`name`、`createDate`、`auditStatus`、`status`、`teachmode` | `CourseListItemVO` 提供管理端展示需要的字段 |
+
+第一条联调用例可以发送 `POST /api/content/course/list?pageNo=1&pageSize=2`，请求体为 `{"courseName":"java"}`。预期 `items` 最多两条，`counts` 是该机构所有匹配课程的数量。任务数和收费信息在后续关联教学计划、营销信息时补齐。
+
+#### 跟写顺序
+
+| 步骤 | 完成内容 |
+| --- | --- |
+| 1 | 从 `course_base` 建立 `CourseBase` Entity 和 `CourseBaseMapper`，在现有 `ContentApplication` 注册 Mapper 扫描 |
+| 2 | 配置 MyBatis-Plus 的 `PaginationInnerInterceptor`，验证分页和总数查询 |
+| 3 | 定义分页参数、筛选 DTO、`CourseListItemVO` 和分页返回 VO |
+| 4 | 先写 `CourseQueryService` 接口，再写 `CourseQueryServiceImpl`，完成机构限定、筛选、分页和 VO 转换 |
+| 5 | 写 `CourseQueryController`，绑定 URL 参数与 JSON 请求体，校验分页参数 |
+| 6 | 打包并启动后端，直连内容服务、经过 Gateway 验证接口 |
+| 7 | 接入管理端课程列表，验证筛选、翻页及空结果 |
+
+用下面的命令验证第 1 页和第 2 页，预期数据按 `id` 降序且两页之间没有重复。筛选无匹配时返回 `200`、`items: []` 和 `counts: 0`。非法分页参数返回 `400`。
+
+```bash
+for page_no in 1 2; do
+  curl -fsS "http://127.0.0.1:63010/content/course/list?pageNo=$page_no&pageSize=2" \
+    -H 'Content-Type: application/json' -d '{"courseName":"java"}'
+done
+```
+
+打开[机构课程管理页](http://127.0.0.1:8601/#/organization/course-list)验证名称、审核状态、发布状态筛选和翻页。筛选条件或每页条数变化时会回到第 1 页。字典服务未接通时，课程列表使用页面内的本地选项。

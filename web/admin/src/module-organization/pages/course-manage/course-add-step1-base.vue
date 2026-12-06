@@ -42,7 +42,12 @@
         <el-input v-model="baseInfoData.users" type="textarea" :rows="5"></el-input>
       </el-form-item>
       <el-form-item label="课程封面：" prop="pic">
-        <common-entering-step2-upload-image :imageUrl.sync="baseInfoData.pic">
+        <el-input
+          v-if="isCreating"
+          v-model.trim="baseInfoData.pic"
+          placeholder="可选，输入封面地址"
+        />
+        <common-entering-step2-upload-image v-else :imageUrl.sync="baseInfoData.pic">
           图片要求 点击查看课程封面模版规范
           <br />尺寸大于1080*608 分辨率小于96dpi
         </common-entering-step2-upload-image>
@@ -53,11 +58,11 @@
           <el-radio :key="item.code" v-model="baseInfoData.charge" :label="item.code">{{item.desc}}</el-radio>
         </template>
       </el-form-item>
-      <el-form-item label="原价：" prop="originalPrice">
+      <el-form-item v-if="!isCreating || baseInfoData.charge === '201001'" label="原价：" prop="originalPrice">
         <el-input v-model="baseInfoData.originalPrice" style="width:150px;"></el-input>
         <!-- <span>&nbsp;元</span> -->
       </el-form-item>
-       <el-form-item label="现价：" prop="price">
+      <el-form-item v-if="!isCreating || baseInfoData.charge === '201001'" label="现价：" prop="price">
         <el-input v-model="baseInfoData.price" style="width:150px;"></el-input>
         <!-- <span>&nbsp;元</span> -->
       </el-form-item>
@@ -100,6 +105,9 @@ export default class extends Vue {
   @Prop({ type: String })
   teachmode!: string
 
+  @Prop({ type: Boolean, default: false })
+  isCreating!: boolean
+
   private baseInfoData!: ICourseBaseInfo // 课程基本信息
   private categoryTreeData: ICourseCategory[] = [] // 课程分类
   private defaultProps = {
@@ -108,8 +116,15 @@ export default class extends Vue {
     label: 'label'
   }
   // private categoryTreeSelected: string[] = ['', ''] // 被选中的项目
-  private gradeData: IKVData[] = COUSE_GRADE_STATUS // 课程等级
-  private chargeData: IKVData[] = COURSE_CHARGE_TYPE_STATUS // 课程类型 收费 免费
+  private gradeData: IKVData[] = COUSE_GRADE_STATUS.length ? COUSE_GRADE_STATUS : [
+    { code: '204001', desc: '初级' },
+    { code: '204002', desc: '中级' },
+    { code: '204003', desc: '高级' }
+  ]
+  private chargeData: IKVData[] = COURSE_CHARGE_TYPE_STATUS.length ? COURSE_CHARGE_TYPE_STATUS : [
+    { code: '201000', desc: '免费' },
+    { code: '201001', desc: '收费' }
+  ]
 
   constructor() {
     super()
@@ -148,22 +163,19 @@ export default class extends Vue {
 
   // 保存数据
   public async saveData(): Promise<boolean> {
-
-    return new Promise(async (resolve, reject) => {
-      let valid: boolean = await this.validateForm()
-      if (valid) {
-            //图片路径去掉网址
-        this.baseInfoData.pic = this.baseInfoData.pic.replace(`${process.env.VUE_APP_SERVER_PICSERVER_URL}`,'')
-               const result: ICourseBaseInfo = await submitBaseInfo(this.baseInfoData)
-        if (result.id !== undefined) {
-          this.syncCourseBaseId = result.id
-          resolve()
-        }
-      } else {
-        this.$message.error('请正确输入表单内容')
-        reject()
-      }
-    })
+    if (!(await this.validateForm())) {
+      this.$message.error('请正确输入表单内容')
+      return false
+    }
+    const { uiCategoryTreeSelected, ...data } = this.baseInfoData
+    const pic = this.isCreating ? data.pic : data.pic.replace(`${process.env.VUE_APP_SERVER_PICSERVER_URL}`, '')
+    const result = await submitBaseInfo({ ...data, pic, teachmode: this.teachmode })
+    if (result.id == null) {
+      this.$message.error('保存结果缺少课程编号')
+      return false
+    }
+    this.syncCourseBaseId = result.id
+    return true
   }
 
   // 验证规则
@@ -195,14 +207,17 @@ export default class extends Vue {
   }
 
   async created() {
-    this.categoryTreeData = await category()
+    try {
+      this.categoryTreeData = await category()
+    } catch {
+      // 请求拦截器负责提示加载错误。
+    }
   }
 
   // 事件 handle
-  private handleCategoryTreeChange(data) {
-    console.log(data)
-    this.baseInfoData.mt = data[0]
-    this.baseInfoData.st = data[1]
+  private handleCategoryTreeChange(data: string[]) {
+    this.baseInfoData.mt = data[0] || ''
+    this.baseInfoData.st = data[1] || ''
   }
 
   // 监控 watch

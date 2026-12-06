@@ -24,9 +24,7 @@ service.interceptors.request.use(
 
     return config
   },
-  error => {
-    Promise.reject(error)
-  }
+  error => Promise.reject(error)
 )
 
 // Response interceptors
@@ -59,14 +57,14 @@ service.interceptors.response.use(
   // 	}
   // },
   error => {
-    // debugger
-    
+    const response = error.response
+    const message = response && response.data && response.data.errMessage
     Message({
-      message: error.response.data.errMessage || error.message,
+      message: message || error.message,
       type: 'error',
       duration: 5 * 1000
     })
-    if(error.response.status=="401" && error.response.data.errMessage=='没有认证'){
+    if (response && response.status === 401 && message === '没有认证') {
       window.location.href = process.env.VUE_APP_CLIENT_PORTAL_URL + '/sign.html'
     }
     return Promise.reject(error)

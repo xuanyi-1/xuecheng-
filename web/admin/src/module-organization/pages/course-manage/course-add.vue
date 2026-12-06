@@ -7,7 +7,7 @@
     <!-- 步骤 -->
     <div class="steps">
       <!-- 导航 -->
-      <div class="nav">
+      <div v-if="!isCreating" class="nav">
         <el-steps :active="stepsActive" simple style>
           <el-step title="基本信息">
             <template slot="icon">1</template>
@@ -28,10 +28,12 @@
           ref="step1"
           :courseBaseId.sync="courseBaseId"
           :teachmode="teachmode"
+          :is-creating="isCreating"
         />
 
         <!-- step 2 课程大纲 -->
         <CourseAddStep2Outline
+          v-if="!isCreating"
           v-show="stepsActive === 1"
           ref="step2"
           :courseBaseId="courseBaseId"
@@ -39,7 +41,7 @@
         />
 
         <!-- step 3 教师设置 -->
-        <CourseAddStep3Teacher v-show="stepsActive === 2" ref="step3" :courseBaseId="courseBaseId" />
+        <CourseAddStep3Teacher v-if="!isCreating" v-show="stepsActive === 2" ref="step3" :courseBaseId="courseBaseId" />
       </div>
 
       <!-- 按钮 上一步 下一步 完成 -->
@@ -47,8 +49,9 @@
         <!-- 上一步 -->
         <el-button @click="handlePrev" v-if="stepsActive > 0">上一步</el-button>
         <!-- 下一步 -->
-        <el-button type="primary" @click="handleNext">
-          <template v-if="stepsActive==0 || stepsActive==1">保存并进行下一步</template>
+        <el-button type="primary" :loading="saving" @click="handleNext">
+          <template v-if="isCreating">保存课程</template>
+          <template v-else-if="stepsActive==0 || stepsActive==1">保存并进行下一步</template>
           <template v-else-if="stepsActive==2">保存</template>
         </el-button>
       </div>
@@ -76,9 +79,14 @@ import CourseAddStep3Teacher from './course-add-step3-teacher.vue'
 })
 export default class extends Vue {
   private courseBaseId: number = 0 // 课程id
-  private teachmode: string = '' // 课程模式
+  private teachmode: string = '200002' // 课程模式
   private stepsActive: number = 0 // 当前step
   private title: string = '录播课程'
+  private saving = false
+
+  get isCreating() {
+    return this.$route.query.courseBaseId === undefined
+  }
 
   constructor() {
     super()
@@ -110,27 +118,31 @@ export default class extends Vue {
   }
 
   // 下一页
-  async handleNext() { 
-    // try {
-    if (this.stepsActive == 0) {
-      // 保存基本信息
-      await (this.$refs['step1'] as CourseAddStep1BaseInfo).saveData()
-      // 读取大纲
-      await (this.$refs['step2'] as CourseAddStep2Outline).getList()
-      // next
-      this.stepsActive += 1
-    } else if (this.stepsActive == 1) {
-      // 读取教师列表
-      await (this.$refs['step3'] as CourseAddStep3Teacher).getList()
-      // next
-      this.stepsActive += 1
-    } else if (this.stepsActive == 2) {
-      this.$router.push({
-        path: '/organization/course-list'
-      })
+  async handleNext() {
+    if (this.saving) return
+    this.saving = true
+    try {
+      if (this.stepsActive === 0) {
+        const saved = await (this.$refs['step1'] as CourseAddStep1BaseInfo).saveData()
+        if (!saved) return
+        if (this.isCreating) {
+          this.$message.success('课程已保存')
+          await this.$router.push('/organization/course-list')
+          return
+        }
+        await (this.$refs['step2'] as CourseAddStep2Outline).getList()
+        this.stepsActive += 1
+      } else if (this.stepsActive === 1) {
+        await (this.$refs['step3'] as CourseAddStep3Teacher).getList()
+        this.stepsActive += 1
+      } else if (this.stepsActive === 2) {
+        await this.$router.push('/organization/course-list')
+      }
+    } catch {
+      // 请求拦截器负责提示保存错误。
+    } finally {
+      this.saving = false
     }
-    // } catch (error) {
-    // }
   }
 }
 </script>

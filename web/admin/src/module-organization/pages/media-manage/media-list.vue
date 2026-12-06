@@ -186,19 +186,17 @@ export default class MediaList extends Vue {
   /**
    * 下载媒资
    */
-private async handleDownloadMedia(id: number) {
-    let res= await previewMedia(id);
-    if(res&&res.code==0){
-      window.open(`${process.env.VUE_APP_SERVER_PICSERVER_URL}` +res.result);
-    }else{
-      this.$message({
+  private async handleDownloadMedia(id: number) {
+    const preview = await previewMedia(id)
+    if (preview && preview.code === 0 && preview.result) {
+      window.open(`${process.env.VUE_APP_SERVER_PICSERVER_URL}${preview.result}`)
+      return
+    }
+    this.$message({
       type: 'error',
-      message: res.errMessage
-     })
-    }
-      
-      return;
-    }
+      message: (preview && preview.errMessage) || '暂无可用的预览地址'
+    })
+  }
     
   // private async handleDownloadMedia(id: number) {
   //   let playUrl= await previewMedia(id);

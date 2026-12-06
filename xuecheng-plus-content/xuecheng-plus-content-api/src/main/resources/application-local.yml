@@ -1,0 +1,3 @@
+course:
+  query:
+    company-id: ${XC_CONTENT_COMPANY_ID:1232141425}

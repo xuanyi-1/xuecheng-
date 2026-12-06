@@ -33,7 +33,7 @@ export interface ICourseOutlineTreeNode {
   /**
    * 课程计划资源类型
    */
-  mediaType: string
+  mediaType?: string | null
   /**
    * 排序字段
    */
@@ -104,7 +104,7 @@ export interface ITeachplanMediaDTO {
   /**
    * 媒资信息标识
    */
-  mediaId?: number
+  mediaId?: string | null
   /**
    * 课程计划标识
    */

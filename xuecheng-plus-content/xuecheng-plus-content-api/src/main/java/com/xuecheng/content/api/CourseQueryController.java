@@ -1,0 +1,29 @@
+package com.xuecheng.content.api;
+
+import com.xuecheng.content.dto.CoursePageParams;
+import com.xuecheng.content.dto.CourseQueryRequest;
+import com.xuecheng.content.service.CourseQueryService;
+import com.xuecheng.content.vo.CoursePageVO;
+import javax.validation.Valid;
+import org.springframework.context.annotation.Profile;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@Profile("local")
+public class CourseQueryController {
+
+    private final CourseQueryService courses;
+
+    public CourseQueryController(CourseQueryService courses) {
+        this.courses = courses;
+    }
+
+    @PostMapping("/course/list")
+    public CoursePageVO list(@Valid @ModelAttribute CoursePageParams pageParams,
+                             @Valid @RequestBody(required = false) CourseQueryRequest request) {
+        return courses.list(pageParams, request == null ? new CourseQueryRequest() : request);
+    }
+}
