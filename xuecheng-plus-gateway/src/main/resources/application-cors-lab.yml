@@ -1,0 +1,13 @@
+spring:
+  cloud:
+    gateway:
+      globalcors:
+        add-to-simple-url-handler-mapping: true
+        cors-configurations:
+          '[/system/dictionary/all]':
+            allowedOrigins:
+              - http://127.0.0.1:8601
+            allowedMethods:
+              - GET
+            allowedHeaders:
+              - Authorization

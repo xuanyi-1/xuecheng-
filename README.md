@@ -21,14 +21,14 @@ docker compose --env-file .env.mysql up -d
 
 包含 MySQL（`127.0.0.1:13306`）与 Nacos（`127.0.0.1:8848`）。`compose.yaml` 中的密码通过 `.env.mysql` 注入，该文件不入库。
 
-首次建库可参考 `infra/mysql/sql/` 下的脚本，`xc_users` 库还需要为账号服务单独授权数据库用户。
+首次建库和已有数据库升级见 [第 2 课](#第-2-课--mysql-与-mybatis-plus)。
 
 ## 启动服务
 
-从根目录打包。下面的命令适用于本机 Mac，其他环境选择已安装的 JDK 8。
+从根目录打包。下面以 macOS 为例。其他环境将 `JAVA_HOME` 指向本机 JDK 8。
 
 ```bash
-export JAVA_HOME="$(/usr/libexec/java_home -F -v 1.8.0_391)"
+export JAVA_HOME="$(/usr/libexec/java_home -F -v 1.8.0)"
 mvn -s .mvn/settings.xml package
 ```
 
@@ -70,7 +70,7 @@ docker compose --env-file .env.mysql up -d portal   # 门户，http://127.0.0.1:
 
 Nginx 配置见 `infra/nginx/portal.conf`，其中通过 `sub_filter` 把后端的 `www.xuecheng-plus.com` / `teacher.xuecheng-plus.com` 域名重写到本地地址。
 
-机构管理端使用 Vue CLI 4，开发入口为 `http://127.0.0.1:8601/`。在项目根目录打开一个新终端运行下面的命令。
+机构管理端使用 Vue CLI 4，开发入口为 `http://127.0.0.1:8601/`。`serve:local` 把 `/api` 转发到本机网关 `http://127.0.0.1:63010`。在项目根目录打开一个新终端运行下面的命令。
 
 ```bash
 cd web/admin
@@ -82,15 +82,121 @@ npm run serve:local
 
 ## 课程教程
 
+### 第 1 课 · Git、JDK 8 与 Maven 父工程
+
+1. 用 `git --version`、`java -version`、`mvn -version` 检查环境。macOS 上先执行 `export JAVA_HOME="$(/usr/libexec/java_home -F -v 1.8.0)"`，用 `"$JAVA_HOME/bin/javac" -version` 确认选择的是完整的 JDK，Maven 的 Java version 应为 1.8。在 IDEA 中用根目录的 `pom.xml` 导入，Project SDK 和 Maven Runner JRE 都选 JDK 8。
+2. 先写 [父 POM](xuecheng-plus-parent/pom.xml)，让 Spring Boot parent 管理基础依赖，再用 Spring Cloud 与 Spring Cloud Alibaba BOM 约束微服务组件版本。然后在 [根 POM](pom.xml) 用 `packaging=pom` 和 `modules` 聚合项目。这两个 POM 分别负责依赖继承和一次构建多个模块。
+3. 写 [ContentApplication](xuecheng-plus-content/xuecheng-plus-content-api/src/main/java/com/xuecheng/content/ContentApplication.java) 及 [HealthController](xuecheng-plus-content/xuecheng-plus-content-api/src/main/java/com/xuecheng/content/api/HealthController.java)，练习从需求写到接口。先定下调用人、输入、输出和验收条件，再写 Controller 与后续的 Service、Mapper。健康检查的处理结果固定为 `UP`，数据源连接在第 2 课验收。
+4. 从根目录运行 `mvn -s .mvn/settings.xml package`，确认 Reactor 各模块显示 `SUCCESS`，并看到各服务 `target/` 下的可执行 Jar。用 `git status --short` 确认源码和 POM 的变更，生成的 `target/` 由 Git 忽略。
+
 ### 第 2 课 · MySQL 与 MyBatis-Plus
 
-先用 Compose 启动 MySQL，分别导入 `xc_content.sql` 和 `xc_users.sql`，再启动内容服务。父工程的 [POM](xuecheng-plus-parent/pom.xml) 统一管理 MyBatis-Plus 和 MySQL Connector/J 的版本，内容与账号服务在各自的 POM 中引入这些依赖。本课用 Actuator 的 `db` 组件验收连接。
+MySQL 使用 InnoDB。写课程基本信息和营销信息时需要事务，课程记录按机构查询时需要关注索引。打开 [课程库 SQL](infra/mysql/sql/xc_content.sql) 对照表主键、机构字段和关联字段搞清楚表之间如何连接。父工程的 [POM](xuecheng-plus-parent/pom.xml) 管理 MyBatis-Plus 和 MySQL Connector/J 的版本。
 
 ```xml
 <dependency>
     <groupId>com.baomidou</groupId>
     <artifactId>mybatis-plus-boot-starter</artifactId>
 </dependency>
+```
+
+#### 初始化数据库
+
+首次在空的本机环境中创建 `.env.mysql`。已有此文件时沿用其中的密码和 JWT 签名密钥。
+
+```bash
+if [ ! -e .env.mysql ]; then
+  (
+    umask 077
+    printf 'XC_MYSQL_ROOT_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+    printf 'XC_CONTENT_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+    printf 'XC_AUTH_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+    printf 'XC_AUTH_JWT_SECRET=%s\n' "$(openssl rand -base64 32)"
+  ) > .env.mysql
+fi
+docker compose --env-file .env.mysql up -d mysql
+```
+
+用下面的助手命令从项目根目录执行 SQL。先等待 `xc_mysql -N -e 'SELECT 1'` 返回 `1`。
+
+```bash
+xc_mysql() {
+  docker compose --env-file .env.mysql exec -T mysql sh -c \
+    'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql --user=root "$@"' mysql "$@"
+}
+```
+
+**仅对空库执行下面的完整导入。** 两份原始 SQL 会先删除同名表。有学习数据时，直接从字典迁移开始。
+
+```bash
+xc_mysql -e 'CREATE DATABASE IF NOT EXISTS xc_users CHARACTER SET utf8mb4'
+xc_mysql xc_content < infra/mysql/sql/xc_content.sql
+xc_mysql xc_users < infra/mysql/sql/xc_users.sql
+```
+
+新库和已有库都可执行字典迁移。重复执行会保留已修改的字典值。
+
+```bash
+xc_mysql < infra/mysql/sql/xc_content_dictionary.sql
+xc_mysql -e 'SELECT code, name FROM xc_content.course_dictionary ORDER BY code'
+```
+
+首次为账号服务创建本地数据库用户。下面的命令接收上面生成的十六进制密码。已有账号服务且能正常连接时可跳过创建账号。MySQL 的启库脚本已为内容服务账号分配 `xc_content` 的权限。
+
+```bash
+xc_auth_db_password="$(sed -n 's/^XC_AUTH_DB_PASSWORD=//p' .env.mysql)"
+case "$xc_auth_db_password" in
+  ''|*[!0-9a-f]*) printf '使用上面生成的新环境密码，或沿用已配置的账号服务\n' >&2 ;;
+  *)
+    {
+      printf "CREATE USER IF NOT EXISTS 'xc_auth_app'@'%%' IDENTIFIED BY '%s';\n" "$xc_auth_db_password"
+      printf "GRANT SELECT, INSERT ON xc_users.xc_user TO 'xc_auth_app'@'%%';\n"
+      printf "GRANT SELECT, INSERT ON xc_users.xc_user_role TO 'xc_auth_app'@'%%';\n"
+      printf "GRANT SELECT ON xc_users.xc_role TO 'xc_auth_app'@'%%';\n"
+      printf "GRANT SELECT ON xc_users.xc_company_user TO 'xc_auth_app'@'%%';\n"
+    } | xc_mysql
+    ;;
+esac
+unset xc_auth_db_password
+```
+
+依照 [启动服务](#启动服务) 启动内容和账号服务，分别检查 `/content/actuator/health`、`/auth/actuator/health`，预期 `components.db.status` 为 `UP`。跟写时先从 SQL 整理 Java 字段，再写 `@TableName`、主键注解和 `BaseMapper<T>`。第 6 课用课程查询练习从库表到 Entity，再从 Entity 转成响应 VO。
+
+### 第 3 课 · Nacos、Gateway 与前后端联调
+
+1. 启动 `docker compose --env-file .env.mysql up -d nacos portal`。从 [Nacos 服务列表](http://127.0.0.1:8848/nacos/) 检查 `content-api` 和 `auth-api` 注册成功，随后启动网关。服务发现解决「网关去哪里找内容服务」，配置中心解决「内容服务从哪里读配置」。
+2. 对照 [Gateway 路由](xuecheng-plus-gateway/src/main/resources/application.yml) 写 `Path=/content/**` 与 `uri=lb://content-api`。分别请求内容服务直连的 `http://127.0.0.1:63040/content/actuator/health`、经网关的 `http://127.0.0.1:63010/content/actuator/health`、经门户的 `http://127.0.0.1:8602/api/content/actuator/health`。结果都应为 `UP`。
+3. 管理端的开发代理和门户的 Nginx 都从浏览器同源的 `/api` 转发。Vue 开发服务器可以做开发代理，Nginx 可以做部署代理，需要浏览器直接跨域请求时由 Gateway 配置来源白名单。前端按 [前端](#前端) 启动，验收时查看浏览器网络面板的状态码和响应。
+
+#### 实验一 · 配置来源的优先级
+
+在 [bootstrap.yml](xuecheng-plus-content/xuecheng-plus-content-api/src/main/resources/bootstrap.yml) 读取共享、扩展和按服务名加载的配置。向本机专用实验分组发布三个配置，同一个键分别设置不同值。下面的值会出现在 Actuator 的 `info` 中。
+
+```bash
+for entry in xc-lessons-shared:shared xc-content-extension:extension content-api:application; do
+  config_id="${entry%:*}.yaml"
+  config_source="${entry#*:}"
+  config_body="$(printf 'info:\n  course:\n    config-source: %s\n' "$config_source")"
+  curl -fsS http://127.0.0.1:8848/nacos/v1/cs/configs \
+    --data-urlencode "dataId=$config_id" \
+    --data-urlencode 'group=XC_COURSE_LAB' \
+    --data-urlencode 'type=yaml' \
+    --data-urlencode "content=$config_body"
+  printf '\n'
+done
+```
+
+在启动内容服务的终端加上 `export XC_NACOS_CONFIG_ENABLED=true` 再重启。执行 `curl -fsS http://127.0.0.1:63040/content/actuator/info | jq -r .course.config-source`，先看到 `application`。在 Nacos 的 `XC_COURSE_LAB` 分组删除 `content-api.yaml` 并重启，预期看到 `extension`。再删除 `xc-content-extension.yaml` 并重启，预期看到 `shared`。关闭开关并重启后，匹配本地的 `local-file`。 [Spring Cloud Alibaba 2.2.x 配置说明](https://sca.aliyun.com/en/docs/2.2.x/user-guide/nacos/advanced-guide/)
+
+#### 实验二 · 跨域预检
+
+给网关启动命令追加 `--spring.profiles.active=cors-lab`，它会加载 [本地 CORS 练习配置](xuecheng-plus-gateway/src/main/resources/application-cors-lab.yml)。请求配置中的来源，预期响应头包含对应的 `Access-Control-Allow-Origin`。换一个未配置的来源，预期返回 `403` 或无允许来源头。实验结束后恢复常规网关启动方式。
+
+```bash
+curl -i -X OPTIONS http://127.0.0.1:63010/system/dictionary/all \
+  -H 'Origin: http://127.0.0.1:8601' \
+  -H 'Access-Control-Request-Method: GET' \
+  -H 'Access-Control-Request-Headers: Authorization'
 ```
 
 ### 第 4 课 · 学生注册
@@ -763,7 +869,13 @@ for page_no in 1 2; do
 done
 ```
 
-打开[机构课程管理页](http://127.0.0.1:8601/#/organization/course-list)验证名称、审核状态、发布状态筛选和翻页。筛选条件或每页条数变化时会回到第 1 页。字典服务未接通时，课程列表使用页面内的本地选项。
+打开[机构课程管理页](http://127.0.0.1:8601/#/organization/course-list)验证名称、审核状态、发布状态筛选和翻页。筛选条件或每页条数变化时会回到第 1 页。课程列表优先从数据字典读取审核状态、发布状态和课程模式，服务暂不可用时可使用页面内的选项。
+
+#### 接口文档、数据字典与统一异常
+
+1. **先写接口契约。** 以「机构管理员分页筛选课程」为需求，先确定 URL 分页参数、JSON 筛选条件和响应字段，再写请求 DTO 与响应 VO。内容服务启动前设置 `export XC_OPENAPI_ENABLED=true`，打开 [Swagger UI](http://127.0.0.1:63040/content/swagger-ui/index.html) 查看 `POST /course/list`。点击 Authorize，填入第 8 课取得的机构令牌，然后执行查询。OpenAPI JSON 可从 `/content/v3/api-docs` 获取。 [Springdoc OpenAPI v1](https://springdoc.org/v1/)
+2. **把状态编码放到数据库。** 按 [字典迁移](infra/mysql/sql/xc_content_dictionary.sql) 建表和录入数据，用 Entity 对应字段，使用 MyBatis-Plus Mapper，先定义 `CourseDictionaryService` 接口，再写实现，最后写 Controller。请求 `GET http://127.0.0.1:63010/system/dictionary/all`。查询结果中 `202` 是审核状态组，`202002` 是其中的「未提交」。Vue 管理端读取相同的接口。
+3. **把接口错误做成一致的响应。** 在 Controller 的入参上使用 `@Valid`。把各个 Controller 重复的异常 handler 收口到 [ContentErrorHandler](xuecheng-plus-content/xuecheng-plus-content-api/src/main/java/com/xuecheng/content/api/ContentErrorHandler.java)。用合法机构令牌请求分页时，`pageNo=0` 和不合法的 JSON 都应返回 HTTP 400 与 `errMessage`。第 7–9 课继续验收业务异常，跨机构课程返回 404，状态冲突返回 409。
 
 ### 第 7 课 · 课程分类与新增课程
 
@@ -807,6 +919,25 @@ ORDER BY b.id DESC;
 GRANT SELECT ON xc_users.xc_company_user TO 'xc_auth_app'@'%';
 ```
 
+如果是刚初始化的本地库，可以创建一个自己的机构练习账号。先在终端运行 `htpasswd -nBC 10 lesson8_org` 并输入练习密码，复制输出中冒号后面的 BCrypt 哈希。把下面的 SQL 保存到临时文件，用 `xc_mysql xc_users < 文件路径` 导入。将占位内容换成你的完整哈希。样例机构 `1232141425` 已包含在第 2 课的数据库中。
+
+```sql
+START TRANSACTION;
+SET @user_id = REPLACE(UUID(), '-', '');
+
+INSERT INTO xc_user (id, username, password, name, utype, status, create_time)
+VALUES (@user_id, 'lesson8_org', '这里粘贴 BCrypt 哈希', '机构练习账号', '101002', '1', NOW());
+
+INSERT INTO xc_user_role (id, user_id, role_id, create_time)
+SELECT REPLACE(UUID(), '-', ''), @user_id, id, NOW()
+FROM xc_role
+WHERE role_code = 'teachmanager' AND status = '1';
+
+INSERT INTO xc_company_user (id, company_id, user_id)
+VALUES (REPLACE(UUID(), '-', ''), '1232141425', @user_id);
+COMMIT;
+```
+
 浏览器可从[机构登录页](http://127.0.0.1:8601/#/login?isRegnew=0)登录。接口验收可在终端输入机构账号密码，获取后续课程使用的 `ORG_TOKEN`。
 
 ```bash
@@ -820,6 +951,12 @@ unset org_password
 ```
 
 `GET /api/content/course/{id}` 用于回显基本信息和营销信息。`PUT /api/content/course` 在同一事务更新这两张表。跨机构读取和编辑返回 `404`，已发布或审核中的课程拒绝编辑。
+
+#### 权限、组织归属和验收
+
+沿着 `xc_user → xc_user_role → xc_role` 查询账号角色，再查 `xc_company_user` 确认机构归属。读 [机构登录实现](xuecheng-plus-auth/src/main/java/com/xuecheng/auth/service/impl/OrganizationLoginServiceImpl.java)，看角色检查后如何把 `course:manage` 和 `company_id` 放进 JWT，再看 [内容服务验签与授权](xuecheng-plus-content/xuecheng-plus-content-api/src/main/java/com/xuecheng/content/config/ContentSecurityConfig.java)。角色决定可以做哪些操作，机构归属决定可以操作哪些记录。用普通学生令牌调用管理接口，预期认证失败。用机构令牌访问其他机构的课程，预期 404。
+
+第 5 课的练习实现了账号密码登录、令牌签发和资源服务验签。复习时用一张时序图把浏览器、网关、认证服务和资源服务连起来，再对照 OAuth2 授权码流程中客户端、授权服务器和资源服务器各自的职责。统一认证入口、独立登录验证码、网关集中验签、微信扫码和细粒度数据库权限属于后续认证专题。微信真实扫码需要可用的微信开放平台应用和回调配置。
 
 ### 第 9 课 · 课程大纲与教师配置
 
@@ -839,43 +976,98 @@ unset org_password
 
 ### 第 10 课 · 媒资上传与转码
 
-本课依次实现媒资上传与入库、异步转码、预览、绑定课程小节。原项目使用 MinIO 存储文件并用 FFmpeg 转码。先在本机跑通 FFmpeg，确认可以生成和读取 HLS 产物，再接 Java 媒资服务。 [原项目媒资管理笔记](https://cyborg2077.github.io/2023/02/10/XuechengOnlinePart3/)
+#### 第 1 步 · 从零搭建媒资服务
 
-#### 第一步 · 验证 FFmpeg 转码
+第 9 课保存了章和小节。接下来要把视频上传到对象存储，把文件名、所属机构和处理状态写进 MySQL。后台任务收到待处理记录后运行 FFmpeg。转码成功后，内容服务才能把对应的媒资绑定到课程小节。
 
-从项目根目录执行 `bash infra/media/verify-hls.sh`。脚本自行生成一段 6 秒的测试视频，把视频编码为 H.264，并生成 `index.m3u8` 和三个约 2 秒的 `.ts` 分片。最后让 FFmpeg 按清单重新解码一遍，生成文件的同时检查每个分片是否可读。产物位置会打印到终端。
+这一步的目标是创建一个独立的 Spring Boot 服务，启动后直接访问健康检查。继续使用第 1 课的父工程和 JDK 8。
 
-如果本机已有 FFmpeg，在根目录直接运行：
+**1. 创建 Maven 模块。** 在根目录新建 `xuecheng-plus-media/pom.xml`。模块继承父 POM，Web 依赖提供内置 Tomcat，Actuator 提供健康检查。
 
-```bash
-bash infra/media/verify-hls.sh
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.xuecheng</groupId>
+        <artifactId>xuecheng-plus-parent</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+        <relativePath>../xuecheng-plus-parent/pom.xml</relativePath>
+    </parent>
+
+    <artifactId>xuecheng-plus-media</artifactId>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>
 ```
 
-也可以在临时 Python 环境中使用 `imageio-ffmpeg` 随包提供的 FFmpeg。脚本接受 `FFMPEG_BIN` 指定的可执行文件路径。
+在根目录的 `pom.xml` 中，把下一行加到现有的 `<modules>` 里面，然后在 IDEA 重新加载 Maven。
 
-```bash
-media_venv="$(mktemp -d "${TMPDIR:-/tmp}/xuecheng-media-tools.XXXXXX")"
-python3 -m venv "$media_venv"
-"$media_venv/bin/python" -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0
-FFMPEG_BIN="$("$media_venv/bin/python" -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" \
-  bash infra/media/verify-hls.sh
+```xml
+<module>xuecheng-plus-media</module>
 ```
 
-`index.m3u8` 记录分片顺序和每段时长，播放器据此依次加载 `.ts`。编码时把关键帧设为每 48 帧一个，24 帧每秒时就是约 2 秒，对应 `-hls_time 2`。后续 Java 转码任务会把原片和 HLS 文件关联到同一条媒资记录，只有转码成功的媒资才能用于课程预览。
+**2. 编写启动类。** 新建 `xuecheng-plus-media/src/main/java/com/xuecheng/media/MediaApplication.java`。
 
-#### 本地对象存储
+```java
+package com.xuecheng.media;
 
-本机 MinIO 镜像拉取被镜像仓库拒绝，媒资练习使用 SeaweedFS 提供本地 S3 接口，Java 项目后续按同一套 S3 请求约定读写对象。对象存储使用独立 Compose 文件，S3 API 通过 `http://127.0.0.1:19000` 访问，练习桶名为 `xc-media`。 [SeaweedFS 本地 S3 快速开始](https://github.com/seaweedfs/seaweedfs#quick-start)
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-从仓库根目录创建本地访问凭据并启动对象存储。已有 `.env.media` 时继续复用。这个文件由 Git 忽略。
+@SpringBootApplication
+public class MediaApplication {
 
-```bash
-if [ ! -e .env.media ]; then
-  (umask 077
-   printf 'XC_MEDIA_ACCESS_KEY=media-%s\nXC_MEDIA_SECRET_KEY=%s\n' \
-     "$(openssl rand -hex 8)" "$(openssl rand -hex 24)" > .env.media)
-fi
-docker compose --env-file .env.media -f infra/media/compose.yaml up -d
+    public static void main(String[] args) {
+        SpringApplication.run(MediaApplication.class, args);
+    }
+}
 ```
 
-本地验收时，将原片 `source.mp4`、清单 `index.m3u8` 和三个 `.ts` 分片上传到 `xc-media` 桶的 `lesson10/` 前缀下，再下载逐字节比对。五个文件均已验证，未签名读取清单返回 `403`。清单中的分片采用相对路径，上传时同一份清单及其分片应保留在同一个对象前缀。后续的媒资访问地址会按这条规则生成。
+**3. 配置本地端口。** 新建 `xuecheng-plus-media/src/main/resources/application.yml`。使用 `63050` 避免与网关、内容和账号服务冲突。设置了 `context-path` 后，请求以 `/media` 开头。
+
+```yaml
+server:
+  address: 127.0.0.1
+  port: 63050
+  servlet:
+    context-path: /media
+
+spring:
+  application:
+    name: media-api
+```
+
+**4. 打包和验收。** 在根目录先打包，再启动媒资服务。
+
+```bash
+export JAVA_HOME="$(/usr/libexec/java_home -F -v 1.8.0)"
+mvn -s .mvn/settings.xml -pl xuecheng-plus-media -am package
+"$JAVA_HOME/bin/java" -jar xuecheng-plus-media/target/xuecheng-plus-media-0.0.1-SNAPSHOT.jar
+```
+
+另开一个终端检查服务。预期 HTTP 200，响应是 `{"status":"UP"}`。
+
+```bash
+curl -i http://127.0.0.1:63050/media/actuator/health
+```
+
+完成验收后，第 2 步再配置对象存储，先完成一个文件的上传、读取和内容比对。

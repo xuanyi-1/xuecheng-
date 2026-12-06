@@ -11,19 +11,7 @@ export interface SystemDictionary {
 	 */
 	dicId: number;
 	/**
-	 * 数据字典项--json格式[{
-	 * "sd_name": "低级",
-	 * "sd_id": "200001",
-	 * "sd_status": "1"
-	 * }, {
-	 * "sd_name": "中级",
-	 * "sd_id": "200002",
-	 * "sd_status": "1"
-	 * }, {
-	 * "sd_name": "高级",
-	 * "sd_id": "200003",
-	 * "sd_status": "1"
-	 * }]
+	 * JSON 字符串，数组元素形如 {"code":"200002","desc":"录播"}
 	 */
 	itemValues: string;
 	/**

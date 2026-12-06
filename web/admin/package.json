@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "serve": "vue-cli-service serve",
-    "serve:local": "NODE_OPTIONS=--openssl-legacy-provider vue-cli-service serve --host 127.0.0.1",
+    "serve:local": "VUE_APP_SERVER_API_URL=http://127.0.0.1:63010 NODE_OPTIONS=--openssl-legacy-provider vue-cli-service serve --host 127.0.0.1",
     "serve-prod": "vue-cli-service serve --mode prod",
     "build": "vue-cli-service build",
     "build-prod": "vue-cli-service build --mode prod",

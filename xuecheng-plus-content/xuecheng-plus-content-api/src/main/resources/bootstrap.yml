@@ -1,0 +1,16 @@
+spring:
+  application:
+    name: content-api
+  cloud:
+    nacos:
+      config:
+        enabled: ${XC_NACOS_CONFIG_ENABLED:false}
+        server-addr: 127.0.0.1:8848
+        group: XC_COURSE_LAB
+        file-extension: yaml
+        shared-configs:
+          - data-id: xc-lessons-shared.yaml
+            group: XC_COURSE_LAB
+        extension-configs:
+          - data-id: xc-content-extension.yaml
+            group: XC_COURSE_LAB

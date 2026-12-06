@@ -3,6 +3,8 @@ package com.xuecheng.content.config;
 import java.util.Arrays;
 import java.util.Base64;
 import javax.crypto.spec.SecretKeySpec;
+import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
+import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,6 +25,7 @@ import org.springframework.util.Assert;
 
 @Configuration
 @EnableWebSecurity
+@SecurityScheme(name = "organizationJwt", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 public class ContentSecurityConfig extends WebSecurityConfigurerAdapter {
 
     @Bean
@@ -61,7 +64,9 @@ public class ContentSecurityConfig extends WebSecurityConfigurerAdapter {
                 .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 .and().authorizeRequests()
                 .antMatchers("/error").permitAll()
-                .antMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
+                .antMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                .antMatchers(HttpMethod.GET, "/system/dictionary/all", "/v3/api-docs", "/v3/api-docs/**",
+                        "/swagger-ui.html", "/swagger-ui/**").permitAll()
                 .antMatchers("/course", "/course/**", "/course-category/**", "/teachplan", "/teachplan/**", "/courseTeacher", "/courseTeacher/**").hasAuthority("SCOPE_course:manage")
                 .anyRequest().denyAll()
                 .and().oauth2ResourceServer().jwt();

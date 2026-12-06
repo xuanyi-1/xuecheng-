@@ -149,12 +149,7 @@ import { mixins } from 'vue-class-component'
 import Pagination from '@/components/pagination/index.vue'
 import CourseAddTypeDialog from './course-addtype-dialog.vue'
 import { IKVData } from '@/api/types' // 通用 interface
-import {
-  AUDIT_STATUS as SYSTEM_AUDIT_STATUS,
-  COURSE_CHARGE_TYPE_STATUS,
-  COUSE_PUBLIC_STATUS as SYSTEM_PUBLISH_STATUS,
-  COUSE_TYPE_STATUS as SYSTEM_TEACHMODE_STATUS
-} from '@/api/constants' // 通用常量定义
+import { getDictByCode } from '@/api/systems' // 通用常量定义
 import {
   list,
   commitCourse,
@@ -165,20 +160,20 @@ import {
 import { ICoursePageList, ICourseBaseDTO } from '@/entity/course-page-list'
 import MixinTools from '@/utils/mixins.vue'
 
-const AUDIT_STATUS = SYSTEM_AUDIT_STATUS.length ? SYSTEM_AUDIT_STATUS : [
+const AUDIT_STATUS = [
   { code: '202001', desc: '审核未通过' },
   { code: '202002', desc: '未提交' },
   { code: '202003', desc: '已提交' },
   { code: '202004', desc: '审核通过' }
 ]
 
-const COUSE_PUBLIC_STATUS = SYSTEM_PUBLISH_STATUS.length ? SYSTEM_PUBLISH_STATUS : [
+const COUSE_PUBLIC_STATUS = [
   { code: '203001', desc: '未发布' },
   { code: '203002', desc: '已发布' },
   { code: '203003', desc: '下线' }
 ]
 
-const COUSE_TYPE_STATUS = SYSTEM_TEACHMODE_STATUS.length ? SYSTEM_TEACHMODE_STATUS : [
+const COUSE_TYPE_STATUS = [
   { code: '200002', desc: '录播' },
   { code: '200003', desc: '直播' }
 ]
@@ -191,7 +186,8 @@ const COUSE_TYPE_STATUS = SYSTEM_TEACHMODE_STATUS.length ? SYSTEM_TEACHMODE_STAT
   },
   filters: {
     auditStatusText: function(value: string) {
-      let finds = AUDIT_STATUS.filter(item => {
+      const options = getDictByCode('202')
+      let finds = (options.length ? options : AUDIT_STATUS).filter(item => {
         return item.code == value
       })
       if (finds && finds.length > 0) {
@@ -199,7 +195,8 @@ const COUSE_TYPE_STATUS = SYSTEM_TEACHMODE_STATUS.length ? SYSTEM_TEACHMODE_STAT
       }
     },
     chargeText: function(value: string) {
-      let finds = COURSE_CHARGE_TYPE_STATUS.filter(item => {
+      const options = getDictByCode('201')
+      let finds = options.filter(item => {
         return item.code == value
       })
       if (finds && finds.length > 0) {
@@ -207,7 +204,8 @@ const COUSE_TYPE_STATUS = SYSTEM_TEACHMODE_STATUS.length ? SYSTEM_TEACHMODE_STAT
       }
     },
     teachmodeText: function(value: string) {
-      let finds = COUSE_TYPE_STATUS.filter(item => {
+      const options = getDictByCode('200')
+      let finds = (options.length ? options : COUSE_TYPE_STATUS).filter(item => {
         return item.code == value
       })
       if (finds && finds.length > 0) {
@@ -219,9 +217,15 @@ const COUSE_TYPE_STATUS = SYSTEM_TEACHMODE_STATUS.length ? SYSTEM_TEACHMODE_STAT
 export default class extends mixins(MixinTools) {
   // 数据
   // 审核类型
-  private auditStatusOptions: IKVData[] = AUDIT_STATUS
+  private get auditStatusOptions(): IKVData[] {
+    const options = getDictByCode('202')
+    return options.length ? options : AUDIT_STATUS
+  }
 
-  private coursePublishStatus: IKVData[] = COUSE_PUBLIC_STATUS
+  private get coursePublishStatus(): IKVData[] {
+    const options = getDictByCode('203')
+    return options.length ? options : COUSE_PUBLIC_STATUS
+  }
 
   // 类型选择弹出对话框
   private typeDialogVisible: boolean = false // 是否显示

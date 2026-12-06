@@ -22,6 +22,14 @@ spring:
           predicates:
             - Path=/auth/**
 
+        - id: course-dictionary-route
+          uri: lb://content-api
+          predicates:
+            - Path=/system/dictionary/all
+            - Method=GET
+          filters:
+            - SetPath=/content/system/dictionary/all
+
         - id: registration-code-route
           uri: lb://auth-api
           predicates:

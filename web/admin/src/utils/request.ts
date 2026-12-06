@@ -15,7 +15,7 @@ function isCourseRequest(url?: string): boolean {
 // Request interceptors
 service.interceptors.request.use(
   config => {
-    if (config.url === '/auth/organization/login') {
+    if (config.url === '/auth/organization/login' || config.url === '/system/dictionary/all') {
       return config
     }
     let token = getToken()

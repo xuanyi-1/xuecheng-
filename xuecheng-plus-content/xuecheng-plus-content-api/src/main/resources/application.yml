@@ -5,8 +5,6 @@ server:
     context-path: /content
 
 spring:
-  application:
-    name: content-api
   cloud:
     nacos:
       discovery:
@@ -16,6 +14,16 @@ spring:
     url: "jdbc:mysql://127.0.0.1:13306/xc_content?sslMode=DISABLED&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
     username: xc_content_app
     password: ${XC_CONTENT_DB_PASSWORD}
+
+springdoc:
+  api-docs:
+    enabled: ${XC_OPENAPI_ENABLED:false}
+  swagger-ui:
+    enabled: ${XC_OPENAPI_ENABLED:false}
+
+info:
+  course:
+    config-source: local-file
 
 management:
   endpoint:
