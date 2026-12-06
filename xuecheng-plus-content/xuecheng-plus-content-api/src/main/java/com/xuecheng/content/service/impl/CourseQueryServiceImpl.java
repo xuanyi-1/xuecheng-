@@ -12,7 +12,6 @@ import com.xuecheng.content.vo.CourseListItemVO;
 import com.xuecheng.content.vo.CoursePageVO;
 import java.util.List;
 import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -22,16 +21,13 @@ import org.springframework.util.StringUtils;
 public class CourseQueryServiceImpl implements CourseQueryService {
 
     private final CourseBaseMapper courses;
-    private final long companyId;
 
-    public CourseQueryServiceImpl(CourseBaseMapper courses,
-                                  @Value("${course.query.company-id}") long companyId) {
+    public CourseQueryServiceImpl(CourseBaseMapper courses) {
         this.courses = courses;
-        this.companyId = companyId;
     }
 
     @Override
-    public CoursePageVO list(CoursePageParams pageParams, CourseQueryRequest request) {
+    public CoursePageVO list(long companyId, CoursePageParams pageParams, CourseQueryRequest request) {
         String courseName = StringUtils.trimWhitespace(request.getCourseName());
         String auditStatus = StringUtils.trimWhitespace(request.getAuditStatus());
         String publishStatus = StringUtils.trimWhitespace(request.getPublishStatus());

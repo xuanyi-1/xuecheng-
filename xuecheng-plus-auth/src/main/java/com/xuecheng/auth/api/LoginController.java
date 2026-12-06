@@ -2,6 +2,7 @@ package com.xuecheng.auth.api;
 
 import com.xuecheng.auth.dto.LoginRequest;
 import com.xuecheng.auth.service.LoginService;
+import com.xuecheng.auth.service.OrganizationLoginService;
 import com.xuecheng.auth.vo.ErrorVO;
 import com.xuecheng.auth.vo.LoginTokenVO;
 import com.xuecheng.auth.vo.StudentProfileVO;
@@ -27,8 +28,18 @@ public class LoginController {
 
     private final LoginService logins;
 
-    public LoginController(LoginService logins) {
+    private final OrganizationLoginService organizations;
+
+    public LoginController(LoginService logins, OrganizationLoginService organizations) {
         this.logins = logins;
+        this.organizations = organizations;
+    }
+
+    @PostMapping("/organization/login")
+    public ResponseEntity<LoginTokenVO> organizationLogin(@Valid @RequestBody LoginRequest request) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(new LoginTokenVO(organizations.login(request)));
     }
 
     @PostMapping("/login")

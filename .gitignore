@@ -38,4 +38,5 @@ build/
 ### Mac OS ###
 .DS_Store
 /.env.mysql
+/.env.media
 /config/application.yml

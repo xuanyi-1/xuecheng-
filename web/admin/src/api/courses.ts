@@ -162,20 +162,13 @@ export async function getTeachers(
   const { data } = await createAPI(
     `/content/courseTeacher/list/${courseBaseId}`
   )
-  for(let key in data){
-    if(data[key].photograph){
-      data[key].photograph = `${process.env.VUE_APP_SERVER_PICSERVER_URL}` + data[key].photograph
-    }
-  }
-
-
   return data
 }
 
 // 保存教师
 export async function submitTeacher(
   body: ICourseTeacherList
-): Promise<ICourseOutlineTreeNode> {
+): Promise<ICourseTeacherList> {
   const { data } = await createAPI(
     '/content/courseTeacher',
     'post',

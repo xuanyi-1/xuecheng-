@@ -43,7 +43,7 @@
       </el-form-item>
       <el-form-item label="课程封面：" prop="pic">
         <el-input
-          v-if="isCreating"
+          v-if="basicOnly"
           v-model.trim="baseInfoData.pic"
           placeholder="可选，输入封面地址"
         />
@@ -58,11 +58,11 @@
           <el-radio :key="item.code" v-model="baseInfoData.charge" :label="item.code">{{item.desc}}</el-radio>
         </template>
       </el-form-item>
-      <el-form-item v-if="!isCreating || baseInfoData.charge === '201001'" label="原价：" prop="originalPrice">
+      <el-form-item v-if="!basicOnly || baseInfoData.charge === '201001'" label="原价：" prop="originalPrice">
         <el-input v-model="baseInfoData.originalPrice" style="width:150px;"></el-input>
         <!-- <span>&nbsp;元</span> -->
       </el-form-item>
-      <el-form-item v-if="!isCreating || baseInfoData.charge === '201001'" label="现价：" prop="price">
+      <el-form-item v-if="!basicOnly || baseInfoData.charge === '201001'" label="现价：" prop="price">
         <el-input v-model="baseInfoData.price" style="width:150px;"></el-input>
         <!-- <span>&nbsp;元</span> -->
       </el-form-item>
@@ -107,6 +107,9 @@ export default class extends Vue {
 
   @Prop({ type: Boolean, default: false })
   isCreating!: boolean
+
+  @Prop({ type: Boolean, default: false })
+  basicOnly!: boolean
 
   private baseInfoData!: ICourseBaseInfo // 课程基本信息
   private categoryTreeData: ICourseCategory[] = [] // 课程分类
@@ -156,8 +159,9 @@ export default class extends Vue {
     if (this.syncCourseBaseId != 0) {
       let data = await getBaseInfo(this.syncCourseBaseId)
       data.uiCategoryTreeSelected = [data.mt, data.st]
+      const pic = data.pic || ''
+      data.pic = !this.basicOnly && pic ? `${process.env.VUE_APP_SERVER_PICSERVER_URL}${pic}` : pic
       this.baseInfoData = data
-      this.baseInfoData.pic = `${process.env.VUE_APP_SERVER_PICSERVER_URL}`+this.baseInfoData.pic    
     }
   }
 
@@ -168,8 +172,13 @@ export default class extends Vue {
       return false
     }
     const { uiCategoryTreeSelected, ...data } = this.baseInfoData
-    const pic = this.isCreating ? data.pic : data.pic.replace(`${process.env.VUE_APP_SERVER_PICSERVER_URL}`, '')
-    const result = await submitBaseInfo({ ...data, pic, teachmode: this.teachmode })
+    const pic = this.basicOnly ? data.pic : data.pic.replace(`${process.env.VUE_APP_SERVER_PICSERVER_URL}`, '')
+    if (this.basicOnly && data.charge === '201000') {
+      data.price = 0
+      data.originalPrice = undefined
+    }
+    const teachmode = this.isCreating ? this.teachmode : data.teachmode
+    const result = await submitBaseInfo({ ...data, pic, teachmode })
     if (result.id == null) {
       this.$message.error('保存结果缺少课程编号')
       return false

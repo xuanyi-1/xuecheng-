@@ -93,6 +93,7 @@
             size="mini"
             @click="handleEdit(scope.$index, scope.row)"
           >编辑</el-button>
+          <el-button type="text" size="mini" @click="handleStructure(scope.row)">大纲与教师</el-button>
           <el-button
             type="text"
             size="mini"
@@ -283,8 +284,14 @@ export default class extends mixins(MixinTools) {
   }
   private handleEdit(index: number, row: ICourseBaseDTO) {
     this.$router.push({
-      path: `/organization/course-add?courseBaseId=${row.id}&teachmode=${row.teachmode}`
+      path: `/organization/course-add?courseBaseId=${row.id}&teachmode=${row.teachmode}&step=base`
       //path: `/organization/course-add?courseBaseId=${row.courseBaseId}&teachmode=${row.teachmode}`
+    })
+  }
+  private handleStructure(row: ICourseBaseDTO) {
+    this.$router.push({
+      path: '/organization/course-add',
+      query: { courseBaseId: String(row.id), teachmode: row.teachmode, step: 'outline' }
     })
   }
   private async handleCommit(index: number, row: ICourseBaseDTO) {

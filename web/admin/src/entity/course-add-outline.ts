@@ -2,6 +2,7 @@
  * 课程计划
  */
 export interface ICourseOutlineTreeNode {
+  id?: number
   /**
    * 修改时间
    */

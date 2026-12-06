@@ -35,7 +35,7 @@ public class AuthSecurityConfig extends WebSecurityConfigurerAdapter {
             .authorizeRequests()
                 .antMatchers("/error").permitAll()
                 .antMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
-                .antMatchers(HttpMethod.POST, "/login", "/register", "/checkcode/phone").permitAll()
+                .antMatchers(HttpMethod.POST, "/login", "/register", "/checkcode/phone", "/organization/login").permitAll()
                 .anyRequest().authenticated()
             .and()
             .oauth2ResourceServer().jwt();

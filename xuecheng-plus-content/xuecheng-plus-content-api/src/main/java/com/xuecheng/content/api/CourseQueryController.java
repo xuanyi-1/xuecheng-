@@ -5,6 +5,8 @@ import com.xuecheng.content.dto.CourseQueryRequest;
 import com.xuecheng.content.service.CourseQueryService;
 import com.xuecheng.content.vo.CoursePageVO;
 import javax.validation.Valid;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,8 +24,9 @@ public class CourseQueryController {
     }
 
     @PostMapping("/course/list")
-    public CoursePageVO list(@Valid @ModelAttribute CoursePageParams pageParams,
+    public CoursePageVO list(@AuthenticationPrincipal Jwt jwt,
+                             @Valid @ModelAttribute CoursePageParams pageParams,
                              @Valid @RequestBody(required = false) CourseQueryRequest request) {
-        return courses.list(pageParams, request == null ? new CourseQueryRequest() : request);
+        return courses.list(Long.parseLong(jwt.getClaimAsString("company_id")), pageParams, request == null ? new CourseQueryRequest() : request);
     }
 }

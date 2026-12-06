@@ -2,7 +2,7 @@
   <div class="step-body">
     <!-- 工具栏 -->
     <div class="bar">
-      <div class="title">任务总数：{{outlineData.length}}</div>
+      <div class="title">章数：{{outlineData.length}}</div>
       <el-button size="medium" plain class="el-button" @click="handleAddChapter">+添加章</el-button>
     </div>
 
@@ -10,9 +10,9 @@
     <div class="outline">
       <el-tree
         :data="outlineData"
-        node-key="teachPlanId"
+        node-key="id"
         :props="defaultProps"
-        :default-expanded-keys="outlineData.map(item => item.teachPlanId)"
+        :default-expanded-keys="outlineData.map(item => item.id)"
       >
         <!-- 自定义行 -->
         <template slot-scope="{ node, data }">
@@ -25,16 +25,25 @@
             <div class="icon"></div>
             <div class="operate">
               <!-- 输入框 -->
-              <div class="title" @click.stop="handleEditTitle(data)">
-                <span v-if="!data.ctlEditTitle">
+              <div class="title">
+                <el-button
+                  v-if="!data.ctlEditTitle"
+                  type="text"
+                  class="plan-title-button"
+                  @click.stop="handleEditTitle(data)"
+                  @keydown.enter.stop
+                  @keydown.space.stop
+                >
                   {{ data.pname }}
-                </span>
+                </el-button>
                 <input
                   v-focus
                   v-else
-                  v-model="data.pname"
-                  v-on:keyup.enter="data.ctlEditTitle=false"
-                  @blur="handleEditTitleBlue(data)"
+                  :value="data.pname"
+                  aria-label="大纲节点名称"
+                  @keydown.enter.stop.prevent="$event.target.blur()"
+                  @keyup.enter.stop
+                  @blur="savePlanTitle(data, $event)"
                   style="width:280px; height:30px;"
                 />
               </div>
@@ -69,7 +78,7 @@
                 ></el-date-picker>
               </div>
               <!-- 作业、媒体 -->
-              <div class="media-file" v-if="data.grade =='2'">
+              <div class="media-file" v-if="allowMedia && data.grade =='2'">
                 <el-link
                   v-if="data.teachplanMedia != null && data.teachplanMedia.mediaFilename != null && data.teachplanMedia.mediaFilename != '' "
                   icon="el-icon-delete"
@@ -87,7 +96,7 @@
               <div class="buttons" v-if="data.grade =='1' "> 
                 <el-button
                   type="text"
-                  @click.stop="handleAddSection(data.teachPlanTreeNodes, data.id)"
+                  @click.stop="handleAddSection(data.id)"
                 >添加小节</el-button>
                 <el-button type="text" @click.stop="handleDeleteNode(data.id)">删除本章</el-button>
                  <!-- 上移 -->
@@ -97,7 +106,7 @@
               </div>
             
               <div class="buttons" v-else-if="data.grade =='2'">
-                <template v-if="teachmode=='200002'">
+                <template v-if="allowMedia && teachmode=='200002'">
                   <!--  <span v-if="data.teachplanMedia != null "  @click="handleSelectVideo(data)">
                     {{data.teachplanMedia.mediaFilename}}
                     </span>-->
@@ -196,6 +205,9 @@ export default class extends mixins(MixinTools) {
   @Prop({ type: String })
   teachmode!: string
 
+  @Prop({ type: Boolean, default: true })
+  allowMedia!: boolean
+
   private outlineData: ICourseOutlineTreeNode[] = []
   private defaultProps = {
     children: 'teachPlanTreeNodes',
@@ -248,9 +260,20 @@ export default class extends mixins(MixinTools) {
   }
 
   // 失去焦点 修改标题
-  private async handleEditTitleBlue(data: any) {
-    await submitOutlineNode(data)
-    data.ctlEditTitle = false
+  private async savePlanTitle(data: ICourseOutlineTreeNode, event: FocusEvent) {
+    const pname = (event.target as HTMLInputElement).value.trim()
+    if (pname === data.pname) {
+      data.ctlEditTitle = false
+      return
+    }
+    try {
+      const saved = await submitOutlineNode({ ...data, pname })
+      data.pname = saved.pname
+    } catch {
+      // 请求拦截器负责提示错误，保留原节点名称。
+    } finally {
+      data.ctlEditTitle = false
+    }
   }
 
   // 添加章
@@ -271,10 +294,7 @@ export default class extends mixins(MixinTools) {
   }
 
   // 添加小节
-  private async handleAddSection(
-    teachPlanTreeNodes: ICourseOutlineTreeNode[],
-    parentid: number
-  ) {
+  private async handleAddSection(parentid: number) {
     let node: ICourseOutlineTreeNode = {
       courseId: this.courseBaseId,
       parentid: parentid,
@@ -289,7 +309,6 @@ export default class extends mixins(MixinTools) {
 
     await submitOutlineNode(node)
     this.getList()
-    // teachPlanTreeNodes.push(node)
   }
 
   // 删除小节
@@ -424,6 +443,11 @@ export default class extends mixins(MixinTools) {
 </script>
 
 <style lang="scss" scoped>
+.plan-title-button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .step-body {
   width: 1138px;
   margin: 0px auto;

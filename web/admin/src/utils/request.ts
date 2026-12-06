@@ -1,6 +1,6 @@
 import axios, { AxiosRequestConfig, Method } from 'axios'
 import { Message, MessageBox } from 'element-ui'
-import { getToken } from '@/utils/cookies'
+import { getToken, removeName, removeToken } from '@/utils/cookies'
 
 const service = axios.create({
   baseURL: '/api',
@@ -8,14 +8,21 @@ const service = axios.create({
 })
 service.defaults.headers.post['Content-Type'] = 'application/json'
 
+function isCourseRequest(url?: string): boolean {
+  return Boolean(url && /^\/content\/(course|course-category|teachplan|courseTeacher)(\/|$)/.test(url))
+}
+
 // Request interceptors
 service.interceptors.request.use(
   config => {
+    if (config.url === '/auth/organization/login') {
+      return config
+    }
     let token = getToken()
     //alert(token)
     if (token) { 
       config.headers['Authorization'] = `Bearer ${token}`
-    } else {
+    } else if (!isCourseRequest(config.url)) {
       let temp = process.env.VUE_APP_SERVER_AUTHORIZATION
       if (temp) {
         config.headers['Authorization'] = `Bearer ${temp}`
@@ -64,7 +71,11 @@ service.interceptors.response.use(
       type: 'error',
       duration: 5 * 1000
     })
-    if (response && response.status === 401 && message === '没有认证') {
+    if (response && response.status === 401 && isCourseRequest(error.config && error.config.url)) {
+      removeToken()
+      removeName()
+      window.location.hash = '/login?isRegnew=0'
+    } else if (response && response.status === 401 && message === '没有认证') {
       window.location.href = process.env.VUE_APP_CLIENT_PORTAL_URL + '/sign.html'
     }
     return Promise.reject(error)

@@ -12,16 +12,13 @@
           <el-input v-model="teacherData.introduction" type="textarea" :rows="3"></el-input>
         </el-form-item>
         <el-form-item label="教师照片：" prop="photograph">
-          <common-entering-step2-upload-image :imageUrl.sync="teacherData.photograph">
-            图片要求
-            <br />尺寸大于500*900 分辨率不小于96dpi
-          </common-entering-step2-upload-image>
+          <el-input v-model.trim="teacherData.photograph" placeholder="可选，输入照片地址" />
         </el-form-item>
       </el-form>
     </div>
     <div slot="footer">
       <el-button @click="handleCancel">取消</el-button>
-      <el-button type="primary" @click="handleSubmit">提交</el-button>
+      <el-button type="primary" :loading="saving" @click="handleSubmit">提交</el-button>
     </div>
   </el-dialog>
 </template>
@@ -35,17 +32,13 @@
 </style>
 
 <script lang="ts">
-import { Component, Prop, PropSync, Watch, Vue } from 'vue-property-decorator'
+import { Component, Prop, PropSync, Vue } from 'vue-property-decorator'
 import { submitTeacher } from '@/api/courses'
 import { ICourseTeacherList } from '@/entity/course-add-teacher'
 import { ElForm } from 'element-ui/types/form'
-import CommonEnteringStep2UploadImage from '@/module-entering/pages/entering/components/common-entering-step2-upload-image.vue'
 
 @Component({
-  name: 'SaveTeacherDialog',
-  components: {
-    CommonEnteringStep2UploadImage
-  }
+  name: 'SaveTeacherDialog'
 })
 export default class extends Vue {
   @PropSync('dialogVisible', { type: Boolean, default: false })
@@ -53,25 +46,7 @@ export default class extends Vue {
 
   @Prop()
   private teacherData!: ICourseTeacherList
-
-  // constructor() {
-  //   super()
-  //   this.teacherData = {
-  //     teacherName: '',
-  //     position: '',
-  //     introduction: ''
-  //   }
-  // }
-
-  public restForm() {
-    // this.teacherData = {
-    //   teacherName: '',
-    //   position: '',
-    //   introduction: ''
-    // }
-    let form: ElForm = this.$refs['form'] as ElForm
-    form.resetFields()
-  }
+  private saving = false
 
   // 验证规则
   private rules = {
@@ -96,19 +71,19 @@ export default class extends Vue {
 
   handleCancel() {
     this.syncDialogVisible = false
-    this.restForm()
   }
   async handleSubmit() {
-    if (await this.validateForm()) {
-      if(this.teacherData.photograph){
-        // alert(this.teacherData.photograph.replace(`${process.env.VUE_APP_SERVER_PICSERVER_URL}`,''))
-        this.teacherData.photograph = this.teacherData.photograph.replace(`${process.env.VUE_APP_SERVER_PICSERVER_URL}`,'')
-
-      }
+    if (this.saving) return
+    this.saving = true
+    try {
+      if (!(await this.validateForm())) return
       await submitTeacher(this.teacherData)
       this.syncDialogVisible = false
-      this.restForm()
       this.$emit('complete')
+    } catch {
+      // 请求拦截器负责提示业务错误。
+    } finally {
+      this.saving = false
     }
   }
 }

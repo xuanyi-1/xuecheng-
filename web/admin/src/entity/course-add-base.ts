@@ -2,38 +2,9 @@
  * 课程分类
  */
 export interface ICourseCategory {
-  /**
-   * 课程分类子节点数据
-   */
-  categoryTreeNodes?: { [key: string]: any }[]
-  /**
-   * 主键
-   */
-  courseCategoryId?: string
-  /**
-   * 是否叶子
-   */
-  isLeaf?: number
-  /**
-   * 是否显示
-   */
-  isShow?: number
-  /**
-   * 分类标签默认和名称一样
-   */
-  label?: string
-  /**
-   * 分类名称
-   */
-  name?: string
-  /**
-   * 排序字段
-   */
-  orderby?: number
-  /**
-   * 父结点id
-   */
-  parentid?: string
+  id: string
+  label: string
+  childrenTreeNodes: ICourseCategory[] | null
 }
 
 /**

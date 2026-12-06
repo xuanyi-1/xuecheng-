@@ -35,8 +35,9 @@ mvn -s .mvn/settings.xml package
 三个 Java 服务分别在不同终端启动。每个终端从项目根目录执行，并先设置上面的 `JAVA_HOME`。先启动内容和账号服务，等 Nacos 将 `content-api` 和 `auth-api` 标为健康，再验收网关路由。
 
 ```bash
-# 内容服务（63040），启用本地机构课程列表
+# 内容服务（63040），启用本地机构课程管理
 export XC_CONTENT_DB_PASSWORD="$(sed -n 's/^XC_CONTENT_DB_PASSWORD=//p' .env.mysql)"
+export XC_AUTH_JWT_SECRET="$(sed -n 's/^XC_AUTH_JWT_SECRET=//p' .env.mysql)"
 (cd xuecheng-plus-content/xuecheng-plus-content-api &&
   "$JAVA_HOME/bin/java" -jar target/xuecheng-plus-content-api-0.0.1-SNAPSHOT.jar --spring.profiles.active=local)
 ```
@@ -707,7 +708,7 @@ curl -i -H 'Authorization: Bearer invalid-token' http://127.0.0.1:8602/api/auth/
 
 - 后端在 `xuecheng-plus-content/xuecheng-plus-content-api` 中继续写。现有模块已引入 MyBatis-Plus，账号 `xc_content_app` 连接 `xc_content`。数据库结构和示例数据见 [`xc_content.sql`](infra/mysql/sql/xc_content.sql)。
 - 管理端通过 [`courses.ts`](web/admin/src/api/courses.ts) 请求 `POST /api/content/course/list`。Vue 开发代理去掉 `/api`，Gateway 将 `/content/**` 转发给 `content-api`，服务内的 Controller 映射为 `POST /course/list`。
-- 本地练习由 `application-local.yml` 提供示例机构 `1232141425`，查询时始终按数据库中的 `company_id` 限定范围。接入机构账号后，由认证身份提供机构 ID。
+- 数据库查询按 `company_id` 限定范围。当前版本按第 8 课的方式从机构令牌读取机构 ID，示例机构为 `1232141425`。
 
 按[启动服务](#启动服务)和[前端](#前端)启动内容服务、网关和管理端后，可以通过管理端代理预检数据源。响应的 `components.db.status` 应为 `UP`。
 
@@ -752,13 +753,129 @@ ORDER BY id DESC;
 | 6 | 打包并启动后端，直连内容服务、经过 Gateway 验证接口 |
 | 7 | 接入管理端课程列表，验证筛选、翻页及空结果 |
 
-用下面的命令验证第 1 页和第 2 页，预期数据按 `id` 降序且两页之间没有重复。筛选无匹配时返回 `200`、`items: []` 和 `counts: 0`。非法分页参数返回 `400`。
+先从第 8 课的登录接口获取 `ORG_TOKEN`。用下面的命令验证第 1 页和第 2 页，预期数据按 `id` 降序且两页之间没有重复。筛选无匹配时返回 `200`、`items: []` 和 `counts: 0`。非法分页参数返回 `400`。
 
 ```bash
 for page_no in 1 2; do
   curl -fsS "http://127.0.0.1:63010/content/course/list?pageNo=$page_no&pageSize=2" \
+    -H "Authorization: Bearer $ORG_TOKEN" \
     -H 'Content-Type: application/json' -d '{"courseName":"java"}'
 done
 ```
 
 打开[机构课程管理页](http://127.0.0.1:8601/#/organization/course-list)验证名称、审核状态、发布状态筛选和翻页。筛选条件或每页条数变化时会回到第 1 页。字典服务未接通时，课程列表使用页面内的本地选项。
+
+### 第 7 课 · 课程分类与新增课程
+
+沿用第 6 课的内容服务、Gateway、管理端和 `local` profile。课程列表的「添加课程」入口连接下面两个接口。
+
+| 管理端接口 | 成功响应 |
+| --- | --- |
+| `GET /api/content/course-category/tree-nodes` | `200`，返回可选的两级分类。末级节点的 `childrenTreeNodes` 为 `null`，让管理端级联选择器识别为可选的叶子节点 |
+| `POST /api/content/course` | `201`，直接返回 `id`、`name`、`auditStatus`、`status` |
+
+[CourseCreateController](xuecheng-plus-content/xuecheng-plus-content-api/src/main/java/com/xuecheng/content/api/CourseCreateController.java) 负责校验请求、读取登录机构并返回 VO。[CourseCreateServiceImpl](xuecheng-plus-content/xuecheng-plus-content-api/src/main/java/com/xuecheng/content/service/impl/CourseCreateServiceImpl.java) 校验分类父子关系和收费价格，并在一个事务内写入 `course_base` 和 `course_market`。营销记录的 `id` 使用基本信息表生成的课程 ID。新课程的审核状态为 `202002`，发布状态为 `203001`。
+
+在课程列表点击「添加课程」，选择录播或直播，填写基本信息后点击「保存课程」。预期看到保存成功提示，页面回到列表，并能按名称查到新课程。课程封面可选填地址，文件上传将在媒资课接入。
+
+也可以直接向内容服务提交一个免费课程，再用返回的 `id` 检查两张表。
+
+```bash
+curl -i http://127.0.0.1:63040/content/course \
+  -H "Authorization: Bearer $ORG_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"第七课新增验收","users":"编程初学者","mt":"1-1","st":"1-1-2","grade":"204001","teachmode":"200002","charge":"201000"}'
+```
+
+```sql
+SELECT b.id, b.company_id, b.name, b.audit_status, b.status, m.charge, m.price
+FROM course_base b
+JOIN course_market m ON m.id = b.id
+WHERE b.name = '第七课新增验收'
+ORDER BY b.id DESC;
+```
+
+将 `st` 改成不属于 `mt` 的 `1-2-1`，或给收费课程传 `price: 0`，应返回 `400` 和 `errMessage`。任何一张表写入失败时，新增事务都会回滚。
+
+### 第 8 课 · 机构权限与课程编辑
+
+机构管理员通过 `POST /api/auth/organization/login` 登录。账号服务检查启用的 `teachmanager` 角色和 `xc_company_user` 关联，再签发受众为 `xuecheng-admin`、权限为 `course:manage` 的令牌。内容服务通过 `ContentSecurityConfig` 验签，按令牌中的 `company_id` 限定课程归属。
+
+首次接入时，由数据库管理员执行下面的授权。本机账号服务只需读取机构关联。
+
+```sql
+GRANT SELECT ON xc_users.xc_company_user TO 'xc_auth_app'@'%';
+```
+
+浏览器可从[机构登录页](http://127.0.0.1:8601/#/login?isRegnew=0)登录。接口验收可在终端输入机构账号密码，获取后续课程使用的 `ORG_TOKEN`。
+
+```bash
+printf '机构账号：'; IFS= read -r org_username
+printf '机构密码：'; IFS= read -rs org_password; printf '\n'
+ORG_TOKEN="$(jq -nc --arg username "$org_username" --arg password "$org_password" \
+  '{username: $username, password: $password}' | \
+  curl -fsS http://127.0.0.1:63010/auth/organization/login \
+    -H 'Content-Type: application/json' --data-binary @- | jq -er '.access_token')"
+unset org_password
+```
+
+`GET /api/content/course/{id}` 用于回显基本信息和营销信息。`PUT /api/content/course` 在同一事务更新这两张表。跨机构读取和编辑返回 `404`，已发布或审核中的课程拒绝编辑。
+
+### 第 9 课 · 课程大纲与教师配置
+
+在课程列表打开一门本机构草稿课程的「大纲与教师」。[CourseStructureController](xuecheng-plus-content/xuecheng-plus-content-api/src/main/java/com/xuecheng/content/api/CourseStructureController.java) 读取令牌中的机构 ID，[CourseStructureServiceImpl](xuecheng-plus-content/xuecheng-plus-content-api/src/main/java/com/xuecheng/content/service/impl/CourseStructureServiceImpl.java) 执行归属校验和状态校验。
+
+| 操作 | 内容服务路径 |
+| --- | --- |
+| 查询课程大纲 | `GET /content/teachplan/{courseId}/tree-nodes` |
+| 新增或编辑章、小节 | `POST /content/teachplan` |
+| 同级上移或下移 | `POST /content/teachplan/moveup/{id}`、`POST /content/teachplan/movedown/{id}` |
+| 删除节点 | `DELETE /content/teachplan/{id}` |
+| 查询、保存、删除教师 | `GET /content/courseTeacher/list/{courseId}`、`POST /content/courseTeacher`、`DELETE /content/courseTeacher/course/{courseId}/{teacherId}` |
+
+新增章时 `parentid=0`、`grade=1`。新增小节时 `parentid` 是本课程有效章节的 ID、`grade=2`。读取时按 `parentid` 组树。写操作在事务内先锁课程记录，排序时重算同组的 `orderby`。删除仍有小节的章返回 `409`，已删除的节点以 `status=0` 保留。教师按课程管理，同一课程内的重名返回 `409`。
+
+验收时添加两章和一个小节，保存小节名称、调整章节顺序并刷新确认结果，再新增、编辑、删除一位教师。用另一机构账号访问同一课程的大纲或教师列表应返回 `404`。
+
+### 第 10 课 · 媒资上传与转码
+
+本课依次实现媒资上传与入库、异步转码、预览、绑定课程小节。原项目使用 MinIO 存储文件并用 FFmpeg 转码。先在本机跑通 FFmpeg，确认可以生成和读取 HLS 产物，再接 Java 媒资服务。 [原项目媒资管理笔记](https://cyborg2077.github.io/2023/02/10/XuechengOnlinePart3/)
+
+#### 第一步 · 验证 FFmpeg 转码
+
+从项目根目录执行 `bash infra/media/verify-hls.sh`。脚本自行生成一段 6 秒的测试视频，把视频编码为 H.264，并生成 `index.m3u8` 和三个约 2 秒的 `.ts` 分片。最后让 FFmpeg 按清单重新解码一遍，生成文件的同时检查每个分片是否可读。产物位置会打印到终端。
+
+如果本机已有 FFmpeg，在根目录直接运行：
+
+```bash
+bash infra/media/verify-hls.sh
+```
+
+也可以在临时 Python 环境中使用 `imageio-ffmpeg` 随包提供的 FFmpeg。脚本接受 `FFMPEG_BIN` 指定的可执行文件路径。
+
+```bash
+media_venv="$(mktemp -d "${TMPDIR:-/tmp}/xuecheng-media-tools.XXXXXX")"
+python3 -m venv "$media_venv"
+"$media_venv/bin/python" -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0
+FFMPEG_BIN="$("$media_venv/bin/python" -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" \
+  bash infra/media/verify-hls.sh
+```
+
+`index.m3u8` 记录分片顺序和每段时长，播放器据此依次加载 `.ts`。编码时把关键帧设为每 48 帧一个，24 帧每秒时就是约 2 秒，对应 `-hls_time 2`。后续 Java 转码任务会把原片和 HLS 文件关联到同一条媒资记录，只有转码成功的媒资才能用于课程预览。
+
+#### 本地对象存储
+
+本机 MinIO 镜像拉取被镜像仓库拒绝，媒资练习使用 SeaweedFS 提供本地 S3 接口，Java 项目后续按同一套 S3 请求约定读写对象。对象存储使用独立 Compose 文件，S3 API 通过 `http://127.0.0.1:19000` 访问，练习桶名为 `xc-media`。 [SeaweedFS 本地 S3 快速开始](https://github.com/seaweedfs/seaweedfs#quick-start)
+
+从仓库根目录创建本地访问凭据并启动对象存储。已有 `.env.media` 时继续复用。这个文件由 Git 忽略。
+
+```bash
+if [ ! -e .env.media ]; then
+  (umask 077
+   printf 'XC_MEDIA_ACCESS_KEY=media-%s\nXC_MEDIA_SECRET_KEY=%s\n' \
+     "$(openssl rand -hex 8)" "$(openssl rand -hex 24)" > .env.media)
+fi
+docker compose --env-file .env.media -f infra/media/compose.yaml up -d
+```
+
+本地验收时，将原片 `source.mp4`、清单 `index.m3u8` 和三个 `.ts` 分片上传到 `xc-media` 桶的 `lesson10/` 前缀下，再下载逐字节比对。五个文件均已验证，未签名读取清单返回 `403`。清单中的分片采用相对路径，上传时同一份清单及其分片应保留在同一个对象前缀。后续的媒资访问地址会按这条规则生成。

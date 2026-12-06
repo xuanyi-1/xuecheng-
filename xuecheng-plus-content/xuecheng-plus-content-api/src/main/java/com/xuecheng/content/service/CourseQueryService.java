@@ -6,5 +6,5 @@ import com.xuecheng.content.vo.CoursePageVO;
 
 public interface CourseQueryService {
 
-    CoursePageVO list(CoursePageParams pageParams, CourseQueryRequest request);
+    CoursePageVO list(long companyId, CoursePageParams pageParams, CourseQueryRequest request);
 }

@@ -70,20 +70,20 @@ export default class LoginForm extends Vue {
     //password: '123456'
   }
 
-  private handleLogin() {
-    // localStorage.setItem('loginName', this.loginForm.loginName)
-    // localStorage.setItem('password', this.loginForm.password)
-    let loginForm: ElForm = this.$refs.loginForm as ElForm
-    loginForm.validate(async (valid: boolean) => {
-      if (valid) {
-        // this.loading = true
-        await UserModule.Login(this.loginForm)
-        location.href = `${process.env.VUE_APP_CLIENT_PORTAL_URL}/pages/learing-index.html`
-        // this.loading = false
-      } else {
-        return false
-      }
-    })
+  private async handleLogin() {
+    if (this.loading) return
+    const loginForm = this.$refs.loginForm as ElForm
+    this.loading = true
+    try {
+      const valid = await new Promise<boolean>(resolve => loginForm.validate(resolve))
+      if (!valid) return
+      await UserModule.Login(this.loginForm)
+      await this.$router.replace('/organization/course-list')
+    } catch {
+      // 请求拦截器负责展示登录错误。
+    } finally {
+      this.loading = false
+    }
   }
 }
 </script>

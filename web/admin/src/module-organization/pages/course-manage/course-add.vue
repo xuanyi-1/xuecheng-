@@ -7,9 +7,9 @@
     <!-- 步骤 -->
     <div class="steps">
       <!-- 导航 -->
-      <div v-if="!isCreating" class="nav">
-        <el-steps :active="stepsActive" simple style>
-          <el-step title="基本信息">
+      <div v-if="!basicOnly" class="nav">
+        <el-steps :active="structureOnly ? stepsActive - 1 : stepsActive" simple style>
+          <el-step v-if="!structureOnly" title="基本信息">
             <template slot="icon">1</template>
           </el-step>
           <el-step title="课程大纲">
@@ -24,33 +24,38 @@
       <div class="body">
         <!-- step 1 基本信息 -->
         <CourseAddStep1BaseInfo
+          v-if="!structureOnly"
           v-show="stepsActive === 0"
           ref="step1"
           :courseBaseId.sync="courseBaseId"
           :teachmode="teachmode"
           :is-creating="isCreating"
+          :basic-only="basicOnly"
         />
 
         <!-- step 2 课程大纲 -->
         <CourseAddStep2Outline
-          v-if="!isCreating"
+          v-if="!basicOnly"
           v-show="stepsActive === 1"
           ref="step2"
           :courseBaseId="courseBaseId"
           :teachmode="teachmode"
+          :allow-media="!structureOnly"
         />
 
         <!-- step 3 教师设置 -->
-        <CourseAddStep3Teacher v-if="!isCreating" v-show="stepsActive === 2" ref="step3" :courseBaseId="courseBaseId" />
+        <CourseAddStep3Teacher v-if="!basicOnly" v-show="stepsActive === 2" ref="step3" :courseBaseId="courseBaseId" />
       </div>
 
       <!-- 按钮 上一步 下一步 完成 -->
       <div class="footer">
         <!-- 上一步 -->
-        <el-button @click="handlePrev" v-if="stepsActive > 0">上一步</el-button>
+        <el-button @click="handlePrev" v-if="stepsActive > (structureOnly ? 1 : 0)">上一步</el-button>
         <!-- 下一步 -->
-        <el-button type="primary" :loading="saving" @click="handleNext">
-          <template v-if="isCreating">保存课程</template>
+        <el-button type="primary" :loading="saving" :disabled="!formReady" @click="handleNext">
+          <template v-if="basicOnly">保存课程</template>
+          <template v-else-if="structureOnly && stepsActive === 1">下一步：教师设置</template>
+          <template v-else-if="structureOnly">完成</template>
           <template v-else-if="stepsActive==0 || stepsActive==1">保存并进行下一步</template>
           <template v-else-if="stepsActive==2">保存</template>
         </el-button>
@@ -83,9 +88,18 @@ export default class extends Vue {
   private stepsActive: number = 0 // 当前step
   private title: string = '录播课程'
   private saving = false
+  private formReady = false
 
   get isCreating() {
     return this.$route.query.courseBaseId === undefined
+  }
+
+  get basicOnly() {
+    return this.isCreating || this.$route.query.step === 'base'
+  }
+
+  get structureOnly() {
+    return !this.isCreating && this.$route.query.step === 'outline'
   }
 
   constructor() {
@@ -105,11 +119,23 @@ export default class extends Vue {
     } else {
       this.title += '-新增'
     }
+    if (this.structureOnly) {
+      this.stepsActive = 1
+      this.title = '大纲与教师'
+    }
   }
 
   async mounted() {
-    // 读取基本信息
-    await (this.$refs['step1'] as CourseAddStep1BaseInfo).getData()
+    try {
+      if (this.structureOnly) {
+        await (this.$refs['step2'] as CourseAddStep2Outline).getList()
+      } else {
+        await (this.$refs['step1'] as CourseAddStep1BaseInfo).getData()
+      }
+      this.formReady = true
+    } catch {
+      // 请求拦截器负责提示读取错误。
+    }
   }
 
   // 上一页
@@ -125,7 +151,7 @@ export default class extends Vue {
       if (this.stepsActive === 0) {
         const saved = await (this.$refs['step1'] as CourseAddStep1BaseInfo).saveData()
         if (!saved) return
-        if (this.isCreating) {
+        if (this.basicOnly) {
           this.$message.success('课程已保存')
           await this.$router.push('/organization/course-list')
           return

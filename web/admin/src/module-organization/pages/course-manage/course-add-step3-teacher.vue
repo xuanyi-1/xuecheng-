@@ -18,7 +18,7 @@
       <el-table-column prop="introduction" label="教师简介" width="600"></el-table-column>
       <el-table-column label="教师照片" align="center" width="100">
         <template slot-scope="scope">
-          <img :src="scope.row.photograph" :alt="scope.row.teacherName" width="90" />
+          <img v-if="scope.row.photograph" :src="scope.row.photograph" :alt="scope.row.teacherName" width="90" />
         </template>
       </el-table-column>
       <el-table-column label="操作" align="center">
@@ -73,8 +73,11 @@ export default class extends mixins(MixinTools) {
   // 获取老师列表
   public async getList() {
     this.listLoading = true
-    this.listData = await getTeachers(this.courseBaseId)
-    this.listLoading = false
+    try {
+      this.listData = await getTeachers(this.courseBaseId)
+    } finally {
+      this.listLoading = false
+    }
   }
 
   // 添加
@@ -91,7 +94,7 @@ export default class extends mixins(MixinTools) {
   // 修改
   private handleEdit(data: ICourseTeacherList) {
     // debugger
-    this.teacherData = data
+    this.teacherData = { ...data }
     this.isDialogVisible = true
   }
 

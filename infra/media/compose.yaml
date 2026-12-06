@@ -1,0 +1,15 @@
+services:
+  object-store:
+    image: ghcr.io/chrislusf/seaweedfs:4.56
+    command: ["mini", "-dir=/data", "-ip.bind=0.0.0.0"]
+    ports:
+      - "127.0.0.1:19000:8333"
+    environment:
+      AWS_ACCESS_KEY_ID: ${XC_MEDIA_ACCESS_KEY:?required}
+      AWS_SECRET_ACCESS_KEY: ${XC_MEDIA_SECRET_KEY:?required}
+      S3_BUCKET: xc-media
+    volumes:
+      - media-data:/data
+
+volumes:
+  media-data:
